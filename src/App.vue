@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import { useRoute, useRouter } from 'vue-router'
 import { vModal } from './directives/modal'
 import AppHeader from './components/layout/AppHeader.vue'
+import AppConnectionBanner from './components/layout/AppConnectionBanner.vue'
 import AppInstallBanner from './components/layout/AppInstallBanner.vue'
 import AppLoadingScreen from './components/layout/AppLoadingScreen.vue'
 import AutocompleteInput from './components/inputs/AutocompleteInput.vue'
@@ -52,6 +53,7 @@ import {
 } from '@phosphor-icons/vue'
 import { ApiError, getJson, postJson, uploadFile } from './lib/api'
 import { compressPhoto } from './lib/images'
+import { offlineAccess } from './lib/offline'
 import { filterAndSortDishes, filterAndSortIngredients, pagination } from './lib/catalog'
 import { formatDay, fromIsoDate, mondayOf, shiftDate, toIsoDate } from './lib/dates'
 import {
@@ -65,6 +67,13 @@ import {
   alertIconOptions, allMeals, dishCategories, dishTypes, mealIcons, mealLabels,
   notificationTypes, optionIconOptions, optionIcons, taskImportances, taskStatuses,
 } from './lib/ui'
+const connection = ref(offlineAccess.getState())
+const isOffline = computed(() => connection.value.offline)
+const readonlySession = ref(false)
+const reconnecting = ref(false)
+const stopConnectionObserver = offlineAccess.subscribe((state) => { connection.value = state })
+let authUnsubscribe = null
+let authInitialization = null
 const loading = ref(true)
 const dashboardLoadError = ref('')
 const authReady = ref(false)
@@ -776,15 +785,137 @@ function applyContext(data) {
 }
 
 async function fetchRange(from, to, includeContext = false) {
-  userToken.value = await user.value.getIdToken()
+  await refreshToken()
   return getJson(
     `menudiario/range?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${includeContext ? '' : '&include_context=0'}`,
     userToken.value,
   )
 }
-async function refreshToken() {
-  userToken.value = await user.value.getIdToken(true)
-  return userToken.value
+async function refreshToken(force = false) {
+  if ((isOffline.value || navigator.onLine === false) && !force) return ''
+  if (readonlySession.value || !user.value?.getIdToken) return ''
+  try {
+    userToken.value = await user.value.getIdToken(force)
+    return userToken.value
+  } catch (reason) {
+    if (reason?.code === 'auth/network-request-failed' || reason instanceof TypeError || navigator.onLine === false) {
+      offlineAccess.goOffline('connection')
+      if (!force) return ''
+    }
+    throw reason
+  }
+}
+
+function requireConnection() {
+  if (offlineAccess.canRequest() && !readonlySession.value) return true
+  offlineAccess.goOffline(connection.value.reason || 'connection')
+  notice.value = 'Sin conexión: los cambios y envíos están bloqueados. No quedarán pendientes.'
+  return false
+}
+
+function handleOffline() {
+  offlineAccess.goOffline('connection')
+  stopTelegramPolling()
+}
+
+function useOfflineMode() {
+  offlineAccess.useOffline()
+  stopTelegramPolling()
+}
+
+function restoreCachedSession() {
+  const cachedUser = offlineAccess.restoreUser()
+  authReady.value = true
+  loading.value = false
+  if (!cachedUser) return false
+  user.value = cachedUser
+  readonlySession.value = true
+  userToken.value = ''
+  applyContext(offlineAccess.context())
+  loadTuppers()
+  void loadRouteData()
+  return true
+}
+
+async function initializeAuthentication(inviteFromUrl = '') {
+  if (authUnsubscribe) return
+  if (authInitialization) return authInitialization
+  authInitialization = (async () => {
+    let initializationTimeout
+    try {
+      await Promise.race([
+        (async () => {
+          await getFirebaseAuth()
+          if (offlineAccess.needsSignOut()) await signOut()
+          await new Promise((resolve, reject) => {
+            observeAuth((nextUser) => {
+              if (nextUser && offlineAccess.needsSignOut() && !signingIn.value) {
+                resolve()
+                return
+              }
+              user.value = nextUser
+              readonlySession.value = false
+              authReady.value = true
+              if (nextUser) {
+                offlineAccess.rememberUser(nextUser)
+                loadTuppers()
+                if (inviteFromUrl) goToSettings()
+                void loadRouteData(route.name)
+              } else {
+                offlineAccess.forgetUser()
+                loading.value = false
+              }
+              resolve()
+            }).then((unsubscribe) => { authUnsubscribe = unsubscribe }).catch(reject)
+          })
+        })(),
+        new Promise((_, reject) => {
+          initializationTimeout = window.setTimeout(() => reject(new Error('No se pudo comprobar la sesión. Puedes consultar la copia guardada.')), 10000)
+        }),
+      ])
+    } finally {
+      window.clearTimeout(initializationTimeout)
+    }
+  })().finally(() => { authInitialization = null })
+  return authInitialization
+}
+
+async function reconnect() {
+  if (reconnecting.value) return
+  if (navigator.onLine === false) {
+    handleOffline()
+    notice.value = 'Todavía no hay conexión. Puedes seguir consultando la copia guardada.'
+    return
+  }
+  reconnecting.value = true
+  offlineAccess.allowReconnect()
+  try {
+    if (readonlySession.value || !authUnsubscribe) await initializeAuthentication()
+    if (!user.value || readonlySession.value) {
+      if (!user.value) offlineAccess.markConnected()
+      notice.value = 'Inicia sesión con Google para volver a cargar tus datos.'
+      return
+    }
+    await refreshToken(true)
+    const context = await getJson('menudiario/planner_context', userToken.value, { reconnect: true })
+    if (isOffline.value) {
+      notice.value = 'El servidor sigue sin responder. Se conserva la copia guardada.'
+      return
+    }
+    applyContext(context)
+    error.value = ''
+    await loadRouteData()
+    if (!isOffline.value) notice.value = 'Conexión recuperada. No se ha enviado ningún cambio pendiente.'
+  } catch (reason) {
+    offlineAccess.goOffline('connection')
+    notice.value = reason instanceof Error ? reason.message : 'No se pudo recuperar la conexión.'
+  } finally {
+    reconnecting.value = false
+  }
+}
+
+function handleOnline() {
+  if (!connection.value.manual && user.value) void reconnect()
 }
 
 async function loadDashboardRange() {
@@ -1016,6 +1147,7 @@ function shoppingAlexaCommand() {
 }
 
 async function sendShoppingListToAlexa() {
+  if (!requireConnection()) return false
   const command = `Añade a la lista de la compra ${shoppingAlexaCommand()}`.trim()
   if (!shoppingToBuyItems.value.length) {
     showShoppingError(
@@ -1026,6 +1158,7 @@ async function sendShoppingListToAlexa() {
   }
   try {
     await navigator.clipboard.writeText(command)
+    if (!requireConnection()) return false
     notice.value = 'Orden copiada. Abriendo Alexa…'
     window.setTimeout(() => {
       notice.value = ''
@@ -1043,6 +1176,7 @@ async function sendShoppingListToAlexa() {
 }
 
 async function generateShoppingList() {
+  if (!requireConnection()) return false
   if (shoppingGenerating.value || !shoppingMissingDishes.value.length) return
   shoppingGenerating.value = true
   shoppingGenerationWarning.value = ''
@@ -1141,7 +1275,7 @@ async function loadMoreDays() {
 }
 
 function loadMoreOnScroll() {
-  if (!isDashboard.value) return
+  if (!isDashboard.value || isOffline.value) return
   if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 650)
     void loadMoreDays()
 }
@@ -1185,6 +1319,7 @@ function editCalendarDay() {
   openEditor(selected.isoDate, selected.weekStart)
 }
 async function saveDish() {
+  if (!requireConnection()) return false
   const name = dishDraft.value.trim()
   if (!name) return
   saving.value = true
@@ -1323,6 +1458,7 @@ function closeDishEditor() {
   dishEditorDish.value = null
 }
 async function saveDishDetails() {
+  if (!requireConnection()) return false
   const name = dishDetailDraft.name.trim()
   if (!name) {
     error.value = 'Escribe un nombre para el plato.'
@@ -1378,6 +1514,7 @@ async function openDishStats(dish) {
   await loadDishStatsData(dish)
 }
 async function saveDishRating(rating) {
+  if (!requireConnection()) return false
   if (dishRatingSaving.value || !dishStatsDish.value) return
   const normalizedRating = Number(rating)
   if (!Number.isInteger(normalizedRating) || normalizedRating < 1 || normalizedRating > 5) return
@@ -1436,6 +1573,7 @@ function setDishPage(page) {
   dishPage.value = Math.min(Math.max(1, page), dishPageCount.value)
 }
 async function saveIngredient() {
+  if (!requireConnection()) return false
   const name = ingredientDraft.value.trim()
   if (!name || ingredientSaving.value) return
   ingredientSaving.value = true
@@ -1485,6 +1623,7 @@ function closeIngredientEditor() {
   ingredientEditorIngredient.value = null
 }
 async function saveIngredientDetails() {
+  if (!requireConnection()) return false
   const name = ingredientDetailDraft.name.trim()
   if (!name || ingredientEditorSaving.value) return
   ingredientEditorSaving.value = true
@@ -1551,6 +1690,7 @@ function clearDishMergeSelection() {
   dishMergeKeepId.value = ''
 }
 async function mergeSelectedDishes() {
+  if (!requireConnection()) return false
   if (dishMergeSelected.value.size < 2 || dishMerging.value) return
   const selected = selectedMergeDishes.value
   const keepId = Number(dishMergeKeepId.value || selected[0]?.id)
@@ -1575,6 +1715,7 @@ async function mergeSelectedDishes() {
   }
 }
 async function mergeSelectedIngredients() {
+  if (!requireConnection()) return false
   if (ingredientMergeSelected.value.size < 2 || ingredientMerging.value) return
   const selected = selectedMergeIngredients.value
   const keepId = Number(ingredientMergeKeepId.value || selected[0]?.id)
@@ -1614,6 +1755,7 @@ async function mergeSelectedIngredients() {
   }
 }
 async function toggleIngredientShopping(ingredient) {
+  if (!requireConnection()) return false
   if (!ingredient?.id || ingredientDeleting.value) return
   const previous = Boolean(ingredient.exclude_from_shopping)
   ingredient.exclude_from_shopping = !previous
@@ -1635,6 +1777,7 @@ async function toggleIngredientShopping(ingredient) {
   }
 }
 async function deleteIngredient(ingredient) {
+  if (!requireConnection()) return false
   if (!ingredient?.id || ingredientDeleting.value) return
   const usedMessage = ingredient.dish_count
     ? ` También se quitará de ${ingredient.dish_count} ${ingredient.dish_count === 1 ? 'plato' : 'platos'}.`
@@ -1674,6 +1817,7 @@ function removeDishIngredient(index) {
   if (!dishIngredientsDraft.value.length) dishIngredientsDraft.value.push('')
 }
 async function saveDishIngredients() {
+  if (!requireConnection()) return false
   if (!dishIngredientsDish.value) return
   dishIngredientsSaving.value = true
   error.value = ''
@@ -1698,6 +1842,7 @@ async function saveDishIngredients() {
   }
 }
 async function generateDishIngredients() {
+  if (!requireConnection()) return false
   if (!dishIngredientsDish.value || dishIngredientsGenerating.value) return
   if ((dishEditorOpen.value && dishDetailDraft.type === 'purchased') || dishIngredientsDish.value.type === 'purchased') {
     error.value = 'Los platos comprados no llevan ingredientes.'
@@ -1729,6 +1874,7 @@ function updateDishInCatalog(updatedDish) {
   if (index >= 0) dishes.value.splice(index, 1, { ...dishes.value[index], ...updatedDish })
 }
 async function uploadDishPhoto(event, dish) {
+  if (!requireConnection()) return false
   const file = event.target.files?.[0]
   event.target.value = ''
   if (!file || dish.source === 'admin' || photoUploadingDish.value) return
@@ -1754,6 +1900,7 @@ async function uploadDishPhoto(event, dish) {
   }
 }
 async function removeDishPhoto(dish) {
+  if (!requireConnection()) return false
   if (!dish.photo_url || dish.source === 'admin' || photoDeletingDish.value) return
   if (!window.confirm(`¿Quieres eliminar la foto de «${dish.name}»?`)) return
   photoDeletingDish.value = String(dish.id)
@@ -1855,6 +2002,7 @@ function closeTupperEditor() {
   resetTupperDraft()
 }
 function saveTupper() {
+  if (!requireConnection()) return false
   const name = tupperDraft.name.trim()
   const portions = Math.floor(Number(tupperDraft.portions))
   if (!name) {
@@ -1890,17 +2038,20 @@ function saveTupper() {
   notice.value = existingIndex >= 0 ? 'Tupper actualizado.' : 'Tupper añadido a la nevera.'
 }
 function changeTupperPortions(tupper, amount) {
+  if (!requireConnection()) return false
   const nextPortions = Math.max(0, Number(tupper.portions || 0) + amount)
   tupper.portions = nextPortions
   persistTuppers()
 }
 function deleteTupper(tupper) {
+  if (!requireConnection()) return false
   if (!window.confirm(`¿Quieres borrar «${tupper.name}»?`)) return
   tuppers.value = tuppers.value.filter((item) => item.id !== tupper.id)
   persistTuppers()
   notice.value = 'Tupper borrado.'
 }
 async function toggleDishFavorite(dish) {
+  if (!requireConnection()) return false
   const previous = Boolean(dish.is_favorite)
   dish.is_favorite = !previous
   try {
@@ -1917,6 +2068,7 @@ async function toggleDishFavorite(dish) {
 }
 
 async function login() {
+  if (!requireConnection()) return false
   if (signingIn.value) return
   signingIn.value = true
   error.value = ''
@@ -1932,7 +2084,14 @@ async function login() {
 }
 async function logout() {
   stopTelegramPolling()
-  await signOut()
+  const canSignOut = Boolean(authUnsubscribe)
+  offlineAccess.forgetUser()
+  user.value = null
+  userToken.value = ''
+  readonlySession.value = false
+  if (canSignOut) {
+    try { await signOut() } catch { /* The local session and its cache are already cleared. */ }
+  }
   menus.value = new Map()
   rangeDays.value = new Map()
   dayEntries.value = []
@@ -1985,6 +2144,7 @@ async function logout() {
   }
 }
 async function savePreferences() {
+  if (!requireConnection()) return false
   saving.value = true
   try {
     await refreshToken()
@@ -2029,6 +2189,7 @@ async function savePreferences() {
 }
 
 async function loadCalendarFeedLink() {
+  if (!requireConnection()) return false
   if (calendarFeedLoading.value || !user.value) return
   calendarFeedLoading.value = true
   error.value = ''
@@ -2073,8 +2234,10 @@ async function refreshTelegramStatus() {
   }
 }
 async function pollTelegramStatus(deadline) {
+  if (isOffline.value) return
   stopTelegramPolling()
   const connected = await refreshTelegramStatus()
+  if (isOffline.value) return
   if (connected || Date.now() >= deadline) {
     telegramLinking.value = false
     if (connected) notice.value = 'Telegram conectado correctamente.'
@@ -2092,12 +2255,17 @@ async function pollTelegramStatus(deadline) {
   }, 1800)
 }
 async function connectTelegram() {
+  if (!requireConnection()) return false
   if (telegramLinking.value) return
   telegramLinking.value = true
   error.value = ''
   try {
     await refreshToken()
     const data = await postJson('menudiario/telegram_link', userToken.value, {})
+    if (!requireConnection()) {
+      telegramLinking.value = false
+      return false
+    }
     telegram.value = data.telegram || telegram.value
     const opened = window.open(data.url, '_blank', 'noopener,noreferrer')
     if (!opened) window.location.href = data.url
@@ -2113,6 +2281,7 @@ async function connectTelegram() {
   }
 }
 async function testTelegram() {
+  if (!requireConnection()) return false
   telegramTesting.value = true
   error.value = ''
   try {
@@ -2146,6 +2315,7 @@ async function loadSharedDay() {
   }
 }
 async function disconnectTelegram() {
+  if (!requireConnection()) return false
   if (!window.confirm('¿Quieres desconectar Telegram de esta cuenta?')) return
   telegramStatusLoading.value = true
   error.value = ''
@@ -2367,6 +2537,7 @@ async function copyInviteLink() {
   }, 3500)
 }
 async function inviteMember() {
+  if (!requireConnection()) return false
   if (!inviteEmail.value.trim()) return
   saving.value = true
   try {
@@ -2384,6 +2555,7 @@ async function inviteMember() {
   }
 }
 async function saveGroupSupermarket() {
+  if (!requireConnection()) return false
   if (!isGroupOwner.value || !group.value?.default_supermarket_id || saving.value) return
   saving.value = true
   try {
@@ -2402,6 +2574,7 @@ async function saveGroupSupermarket() {
   }
 }
 async function joinGroup() {
+  if (!requireConnection()) return false
   if (!joinCode.value.trim()) return
   saving.value = true
   try {
@@ -2423,6 +2596,7 @@ async function joinGroup() {
   }
 }
 async function leaveGroup() {
+  if (!requireConnection()) return false
   saving.value = true
   try {
     await refreshToken()
@@ -2461,6 +2635,7 @@ function editOption(option) {
   })
 }
 async function saveOption() {
+  if (!requireConnection()) return false
   if (!optionDraft.name.trim()) return
   saving.value = true
   try {
@@ -2479,6 +2654,7 @@ async function saveOption() {
   }
 }
 async function deleteOption(id) {
+  if (!requireConnection()) return false
   saving.value = true
   try {
     await refreshToken()
@@ -2533,6 +2709,7 @@ function toggleAlertEditor(alert) {
   else editAlert(alert)
 }
 async function saveAlert() {
+  if (!requireConnection()) return false
   if (!alertDraft.name.trim()) return
   saving.value = true
   try {
@@ -2551,6 +2728,7 @@ async function saveAlert() {
   }
 }
 async function deleteAlert(id) {
+  if (!requireConnection()) return false
   saving.value = true
   try {
     await refreshToken()
@@ -2636,6 +2814,7 @@ function alertActionKey(meal, alert) {
   return [meal, alert.type, alert.alert_id ?? alert.id].join(':')
 }
 async function sendAlertNow(meal, alert) {
+  if (!requireConnection()) return false
   const actionKey = alertActionKey(meal, alert)
   if (sendingAlertKey.value || !draftDay.value) return
   sendingAlertKey.value = actionKey
@@ -2692,6 +2871,7 @@ function dayAlertIcons(dayKey, requestedWeek = '') {
     })
 }
 async function markNotificationRead(notification) {
+  if (!requireConnection()) return false
   if (notification.read) return
   try {
     await refreshToken()
@@ -2705,6 +2885,7 @@ async function markNotificationRead(notification) {
   }
 }
 async function markAllNotificationsRead() {
+  if (!requireConnection()) return false
   if (!hasUnreadNotifications.value) return
   try {
     await refreshToken()
@@ -2757,6 +2938,7 @@ function removeTaskReminder(index) {
   taskDraft.reminders.splice(index, 1)
 }
 async function saveTask(closeAfter = true) {
+  if (!requireConnection()) return false
   if (!taskDraft.title.trim()) return
   taskSaving.value = true
   error.value = ''
@@ -2774,12 +2956,14 @@ async function saveTask(closeAfter = true) {
   }
 }
 async function changeTaskStatus(task, status) {
+  if (!requireConnection()) return false
   const previous = { ...taskDraft }
   Object.assign(taskDraft, { ...task, status, reminders: (task.reminders || []).map((reminder) => ({ ...reminder })) })
   await saveTask(false)
   Object.assign(taskDraft, previous)
 }
 async function deleteTask(task) {
+  if (!requireConnection()) return false
   if (!window.confirm(`¿Borrar la tarea «${task.title}»?`)) return
   taskSaving.value = true
   error.value = ''
@@ -2796,6 +2980,7 @@ async function deleteTask(task) {
   }
 }
 async function saveDay(closeAfter = true) {
+  if (!requireConnection()) return false
   if (saving.value) return false
   for (const meal of enabledMeals.value) {
     const invalid = draftDay.value.meals[meal].alerts.find(
@@ -2858,6 +3043,7 @@ async function saveDay(closeAfter = true) {
   }
 }
 async function remindGroup() {
+  if (!requireConnection()) return false
   if (!draftDayCompleted.value || !draftDayHasMeals.value || remindingGroup.value) return
   remindingGroup.value = true
   error.value = ''
@@ -2920,6 +3106,7 @@ function isDropTarget(dayKey, meal, requestedWeek = '') {
   )
 }
 async function dropDish(dayKey, meal, requestedWeek = '') {
+  if (!requireConnection()) return false
   const source = dishDragSource.value
   clearDishDrag()
   if (!source) return
@@ -3129,12 +3316,22 @@ watch(() => dishDetailDraft.type, (type) => {
   if (type === 'purchased' && dishEditorTab.value === 'ingredients') dishEditorTab.value = 'photo'
 })
 
+watch(isOffline, (offline) => {
+  if (offline) {
+    stopTelegramPolling()
+    telegramLinking.value = false
+    clearDishDrag()
+  }
+})
+
 watch(calendarMonth, () => {
   if (user.value && isCalendar.value) void loadCalendarMonth()
 })
 
 onMounted(async () => {
   window.addEventListener('keydown', handleHeaderEscape)
+  window.addEventListener('offline', handleOffline)
+  window.addEventListener('online', handleOnline)
   window.addEventListener('scroll', loadMoreOnScroll, { passive: true })
   isStandalone.value = isRunningStandalone()
   installPromptHandler = (event) => {
@@ -3155,6 +3352,10 @@ onMounted(async () => {
   }
   const inviteFromUrl = new URLSearchParams(window.location.search).get('groupInvite')
   if (inviteFromUrl) joinCode.value = inviteFromUrl.trim().toUpperCase()
+  if (isOffline.value) {
+    restoreCachedSession()
+    return
+  }
   if (!hasFirebaseConfig()) {
     authReady.value = true
     loading.value = false
@@ -3162,25 +3363,21 @@ onMounted(async () => {
     return
   }
   try {
-    await getFirebaseAuth()
-    await observeAuth(async (nextUser) => {
-      user.value = nextUser
-      authReady.value = true
-      if (nextUser) {
-        loadTuppers()
-        if (inviteFromUrl) goToSettings()
-        await loadRouteData(route.name)
-      } else loading.value = false
-    })
+    await initializeAuthentication(inviteFromUrl)
   } catch (reason) {
     authReady.value = true
     loading.value = false
-    error.value = reason instanceof Error ? reason.message : 'No se pudo inicializar Firebase.'
+    offlineAccess.goOffline('connection')
+    if (!restoreCachedSession()) error.value = reason instanceof Error ? reason.message : 'No se pudo inicializar Firebase.'
   }
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleHeaderEscape)
+  window.removeEventListener('offline', handleOffline)
+  window.removeEventListener('online', handleOnline)
+  stopConnectionObserver()
+  authUnsubscribe?.()
   window.removeEventListener('scroll', loadMoreOnScroll)
   if (installPromptHandler) window.removeEventListener('beforeinstallprompt', installPromptHandler)
   if (appInstalledHandler) window.removeEventListener('appinstalled', appInstalledHandler)
@@ -3196,6 +3393,7 @@ onUnmounted(() => {
     <AppLoadingScreen :visible="!authReady && !isShared" :asset="publicAsset" />
     <AppHeader
       :user="user"
+      :offline="isOffline"
       :base-url="baseUrl"
       :asset="publicAsset"
       :route-name="route.name"
@@ -3210,6 +3408,17 @@ onUnmounted(() => {
       @mark-all-read="markAllNotificationsRead"
       @mark-read="markNotificationRead"
       @logout="logout"
+    />
+    <AppConnectionBanner
+      v-if="authReady && !isShared"
+      :offline="isOffline"
+      :reason="connection.reason"
+      :saved-at="connection.savedAt"
+      :cache-error="connection.cacheError"
+      :reconnecting="reconnecting"
+      :authenticated="Boolean(user)"
+      @offline="useOfflineMode"
+      @reconnect="reconnect"
     />
     <div
       v-if="dataLoading && authReady && user && !isShared"
@@ -3451,7 +3660,7 @@ onUnmounted(() => {
           Organiza desayuno, comida y cena en un vistazo. Tus platos quedan guardados y puedes
           moverlos entre días cuando cambien tus planes.
         </p>
-        <button class="google-button" :disabled="signingIn" :aria-busy="signingIn" @click="login">
+        <button class="google-button" :disabled="isOffline || signingIn" :aria-busy="signingIn" @click="login">
           <span class="google-g"><PhGoogleLogo :size="18" weight="bold" aria-hidden="true" /></span>
           {{ signingIn ? 'Abriendo Google…' : 'Continuar con Google' }}
         </button>
@@ -3467,7 +3676,7 @@ onUnmounted(() => {
             </div>
             <div class="dishes-heading-actions">
               <button type="button" class="secondary-button" @click="goToDishMerge"><PhArrowsClockwise :size="17" /> Fusionar platos</button>
-              <button class="primary-button" :aria-expanded="dishCreateOpen" aria-controls="dish-create-form" @click="dishCreateOpen = !dishCreateOpen">
+              <button class="primary-button" :aria-expanded="dishCreateOpen" aria-controls="dish-create-form" @click="dishCreateOpen = !dishCreateOpen" :disabled="isOffline">
                 <PhPlus :size="18" weight="regular" /> Añadir plato
               </button>
             </div>
@@ -3490,7 +3699,7 @@ onUnmounted(() => {
               </select>
               <PhCaretDown :size="16" aria-hidden="true" />
             </label>
-            <button class="primary-button" :disabled="saving || !dishDraft.trim()">{{ saving ? 'Guardando…' : 'Guardar' }}</button>
+            <button class="primary-button" :disabled="isOffline || saving || !dishDraft.trim()">{{ saving ? 'Guardando…' : 'Guardar' }}</button>
           </form>
 
           <div class="catalog-toolbar dishes-toolbar">
@@ -3562,7 +3771,7 @@ onUnmounted(() => {
               </div>
               <div class="dish-action-cell" role="cell"><button type="button" class="table-action-button" :disabled="dish.group_photo_only || dish.source === 'admin'" :aria-label="dish.group_photo_only ? `Foto compartida de ${dish.name}` : `Editar ${dish.name}`" :title="dish.group_photo_only ? 'Foto compartida por el grupo' : (dish.source === 'admin' ? 'Sugerencia inicial de solo lectura' : (dish.is_mine ? 'Editar plato' : 'Editar plato del grupo'))" @click="openDishEditor(dish)"><PhPencilSimple :size="18" /></button></div>
               <div class="dish-action-cell" role="cell"><button type="button" class="table-action-button" :disabled="dish.group_photo_only || !dish.is_mine" :aria-label="`Ver estadísticas de ${dish.name}`" :title="dish.is_mine ? 'Ver estadísticas' : 'Estadísticas no disponibles para este plato'" @click="openDishStats(dish)"><PhChartBar :size="19" /></button></div>
-              <div class="dish-action-cell" role="cell"><button type="button" class="favorite-button table-favorite-button" :disabled="dish.group_photo_only || (!dish.is_mine && dish.source !== 'admin')" :class="{ active: dish.is_favorite }" :aria-pressed="Boolean(dish.is_favorite)" :aria-label="dish.is_favorite ? `Quitar ${dish.name} de favoritos` : `Añadir ${dish.name} a favoritos`" :title="dish.is_mine || dish.source === 'admin' ? (dish.is_favorite ? 'Quitar de favoritos' : 'Añadir de favoritos') : 'Solo puedes marcar tus platos como favoritos'" @click="toggleDishFavorite(dish)"><PhHeart :size="21" :weight="dish.is_favorite ? 'fill' : 'regular'" /></button></div>
+              <div class="dish-action-cell" role="cell"><button type="button" class="favorite-button table-favorite-button" :disabled="isOffline || dish.group_photo_only || (!dish.is_mine && dish.source !== 'admin')" :class="{ active: dish.is_favorite }" :aria-pressed="Boolean(dish.is_favorite)" :aria-label="dish.is_favorite ? `Quitar ${dish.name} de favoritos` : `Añadir ${dish.name} a favoritos`" :title="dish.is_mine || dish.source === 'admin' ? (dish.is_favorite ? 'Quitar de favoritos' : 'Añadir de favoritos') : 'Solo puedes marcar tus platos como favoritos'" @click="toggleDishFavorite(dish)"><PhHeart :size="21" :weight="dish.is_favorite ? 'fill' : 'regular'" /></button></div>
             </div>
           </div>
           <div v-if="!loading && sortedDishes.length" class="dish-pagination">
@@ -3586,7 +3795,7 @@ onUnmounted(() => {
           <form class="ingredient-create-form ingredients-create-inline" @submit.prevent="saveIngredient">
             <PhPlus :size="20" weight="regular" aria-hidden="true" />
             <input v-model="ingredientDraft" type="text" maxlength="190" placeholder="Ej.: aceite de oliva" aria-label="Nombre del nuevo ingrediente" />
-            <button class="primary-button" :disabled="ingredientSaving || !ingredientDraft.trim()">{{ ingredientSaving ? 'Guardando…' : 'Añadir ingrediente' }}</button>
+            <button class="primary-button" :disabled="isOffline || ingredientSaving || !ingredientDraft.trim()">{{ ingredientSaving ? 'Guardando…' : 'Añadir ingrediente' }}</button>
           </form>
           <div class="ingredients-toolbar ingredients-redesign-toolbar">
             <label class="search-field ingredients-search-field"><PhMagnifyingGlass :size="19" weight="regular" aria-hidden="true" /><input v-model="ingredientSearch" type="search" placeholder="Buscar ingredientes" aria-label="Buscar ingredientes" /></label>
@@ -3611,10 +3820,10 @@ onUnmounted(() => {
                   <img :class="{ 'supermarket-logo-dark': isDarkSupermarketLogo(ingredient.supermarket) }" :src="supermarketLogo(ingredient.supermarket)" :alt="`Supermercado: ${ingredient.supermarket?.name || 'del grupo'}`" />
                 </span>
               </div>
-              <div class="ingredient-shopping-cell" role="cell"><button type="button" class="ingredient-shopping-toggle" :class="{ active: ingredient.exclude_from_shopping }" :aria-pressed="ingredient.exclude_from_shopping" :title="ingredient.exclude_from_shopping ? 'Volver a añadir a la lista de la compra' : 'No añadir a la lista de la compra'" @click.stop.prevent="toggleIngredientShopping(ingredient)"><PhShoppingCart :size="16" /><span>{{ ingredient.exclude_from_shopping ? 'No comprar' : 'Comprar' }}</span></button></div>
+              <div class="ingredient-shopping-cell" role="cell"><button type="button" class="ingredient-shopping-toggle" :class="{ active: ingredient.exclude_from_shopping }" :aria-pressed="ingredient.exclude_from_shopping" :title="ingredient.exclude_from_shopping ? 'Volver a añadir a la lista de la compra' : 'No añadir a la lista de la compra'" @click.stop.prevent="toggleIngredientShopping(ingredient)" :disabled="isOffline"><PhShoppingCart :size="16" /><span>{{ ingredient.exclude_from_shopping ? 'No comprar' : 'Comprar' }}</span></button></div>
               <div class="ingredient-action-cell" role="cell"><button type="button" class="table-action-button" :aria-label="`Editar ${ingredient.name}`" title="Editar ingrediente" @click="openIngredientEditor(ingredient)"><PhPencilSimple :size="18" /></button></div>
               <div class="ingredient-action-cell" role="cell"><button type="button" class="table-action-button" :aria-label="`Ver estadísticas de ${ingredient.name}`" title="Ver estadísticas" @click="openIngredientStats(ingredient)"><PhChartBar :size="19" /></button></div>
-              <div class="ingredient-action-cell" role="cell"><button type="button" class="ingredient-delete-button" :disabled="ingredientDeleting === String(ingredient.id)" :aria-label="`Quitar ${ingredient.name}`" title="Quitar del catálogo" @click="deleteIngredient(ingredient)"><PhTrash :size="18" weight="regular" /></button></div>
+              <div class="ingredient-action-cell" role="cell"><button type="button" class="ingredient-delete-button" :disabled="isOffline || ingredientDeleting === String(ingredient.id)" :aria-label="`Quitar ${ingredient.name}`" title="Quitar del catálogo" @click="deleteIngredient(ingredient)"><PhTrash :size="18" weight="regular" /></button></div>
             </div>
           </div>
           <div v-if="sortedIngredients.length" class="ingredient-pagination"><span>Mostrando {{ ingredientPageStart }}–{{ ingredientPageEnd }} de {{ sortedIngredients.length }} ingredientes</span><div class="pagination-controls"><button type="button" class="pagination-button" :disabled="ingredientPage === 1" aria-label="Página anterior de ingredientes" @click="setIngredientPage(ingredientPage - 1)"><PhCaretLeft :size="17" /></button><button v-for="page in ingredientPageNumbers" :key="page" type="button" class="pagination-button" :class="{ active: ingredientPage === page }" :aria-current="ingredientPage === page ? 'page' : undefined" :aria-label="`Página ${page}`" @click="setIngredientPage(page)">{{ page }}</button><button type="button" class="pagination-button" :disabled="ingredientPage === ingredientPageCount" aria-label="Página siguiente de ingredientes" @click="setIngredientPage(ingredientPage + 1)"><PhCaretRight :size="17" /></button></div></div>
@@ -3656,7 +3865,7 @@ onUnmounted(() => {
               <template v-else>
                 <p>Los menús pasarán a usar el plato conservado. Se juntarán sus ingredientes y favoritos, y se mantendrán las estadísticas existentes.</p>
                 <label class="ingredient-merge-keep-field"><span>Plato que se conservará</span><select v-model.number="dishMergeKeepId"><option v-for="dish in selectedMergeDishes" :key="dish.id" :value="dish.id">{{ dish.name }}</option></select></label>
-                <button type="button" class="primary-button ingredient-merge-submit" :disabled="dishMerging" @click="mergeSelectedDishes"><PhArrowsClockwise :size="17" />{{ dishMerging ? 'Fusionando…' : 'Fusionar platos' }}</button>
+                <button type="button" class="primary-button ingredient-merge-submit" :disabled="isOffline || dishMerging" @click="mergeSelectedDishes"><PhArrowsClockwise :size="17" />{{ dishMerging ? 'Fusionando…' : 'Fusionar platos' }}</button>
                 <button type="button" class="secondary-button ingredient-merge-clear" :disabled="dishMerging" @click="clearDishMergeSelection">Limpiar selección</button>
               </template>
             </aside>
@@ -3752,7 +3961,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="primary-button ingredient-merge-submit"
-                  :disabled="ingredientMerging"
+                  :disabled="isOffline || ingredientMerging"
                   @click="mergeSelectedIngredients"
                 >
                   <PhArrowsClockwise :size="17" />
@@ -3780,7 +3989,7 @@ onUnmounted(() => {
                 primero.
               </p>
             </div>
-            <button type="button" class="primary-button" @click="openNewTupper">
+            <button type="button" class="primary-button" @click="openNewTupper" :disabled="isOffline">
               <PhPlus :size="18" weight="regular" /> Añadir tupper
             </button>
           </div>
@@ -3849,6 +4058,7 @@ onUnmounted(() => {
               type="button"
               class="primary-button"
               @click="openNewTupper"
+              :disabled="isOffline"
             >
               <PhPlus :size="18" /> Añadir mi primer tupper
             </button>
@@ -3870,6 +4080,7 @@ onUnmounted(() => {
                     :aria-label="`Editar ${tupper.name}`"
                     title="Editar"
                     @click="editTupper(tupper)"
+                    :disabled="isOffline"
                   >
                     <PhNotePencil :size="18" />
                   </button>
@@ -3879,6 +4090,7 @@ onUnmounted(() => {
                     :aria-label="`Borrar ${tupper.name}`"
                     title="Borrar"
                     @click="deleteTupper(tupper)"
+                    :disabled="isOffline"
                   >
                     <PhX :size="18" />
                   </button>
@@ -3895,7 +4107,7 @@ onUnmounted(() => {
                   <button
                     type="button"
                     aria-label="Restar una ración"
-                    :disabled="!tupper.portions"
+                    :disabled="isOffline || !tupper.portions"
                     @click="changeTupperPortions(tupper, -1)"
                   >
                     −
@@ -3904,6 +4116,7 @@ onUnmounted(() => {
                     type="button"
                     aria-label="Añadir una ración"
                     @click="changeTupperPortions(tupper, 1)"
+                    :disabled="isOffline"
                   >
                     +
                   </button>
@@ -3934,6 +4147,7 @@ onUnmounted(() => {
             :loading="loading"
             :load-error="shoppingLoadError"
             :generating="shoppingGenerating"
+            :offline="isOffline"
             :warning="shoppingGenerationWarning"
             :missing="shoppingMissingDishes"
             :items="shoppingItems"
@@ -4047,9 +4261,10 @@ onUnmounted(() => {
                   type="button"
                   class="calendar-day"
                   :class="calendarDayClass(cell)"
-                  :aria-label="`${calendarDateLabel(cell.date)}${calendarDayHasMeals(cell.day) ? ' · Con comidas planificadas' : ' · Sin comidas'}`"
+                  :aria-label="`${calendarDateLabel(cell.date)}${isOffline && !calendarDays.has(cell.isoDate) ? ' · Sin datos guardados' : (calendarDayHasMeals(cell.day) ? ' · Con comidas planificadas' : ' · Sin comidas')}`"
                   :aria-current="cell.isoDate === toIsoDate(new Date()) ? 'date' : undefined"
                   :disabled="!calendarDayHasMeals(cell.day)"
+                  :title="isOffline && !calendarDays.has(cell.isoDate) ? 'Sin datos guardados para esta fecha' : undefined"
                   @click="openCalendarDay(cell)"
                 >
                   <span class="calendar-number">{{ cell.date.getDate() }}</span
@@ -4081,7 +4296,7 @@ onUnmounted(() => {
               <h1>Tareas</h1>
               <p class="muted">Crea tareas para ti o para todo el grupo y recibe avisos antes de que llegue el momento.</p>
             </div>
-            <button type="button" class="primary-button" @click="openNewTask"><PhPlus :size="18" /> Nueva tarea</button>
+            <button type="button" class="primary-button" @click="openNewTask" :disabled="isOffline"><PhPlus :size="18" /> Nueva tarea</button>
           </div>
           <div class="tasks-toolbar">
             <div class="task-filters" aria-label="Filtrar tareas">
@@ -4098,15 +4313,15 @@ onUnmounted(() => {
             <PhListChecks :size="38" weight="regular" />
             <h2>{{ taskFilter === 'all' ? 'Aún no hay tareas' : 'No hay tareas en este estado' }}</h2>
             <p>{{ taskFilter === 'all' ? 'Crea la primera y comparte la organización con tu grupo.' : 'Prueba otro filtro o crea una tarea nueva.' }}</p>
-            <button v-if="taskFilter === 'all'" type="button" class="primary-button" @click="openNewTask"><PhPlus :size="18" /> Crear tarea</button>
+            <button v-if="taskFilter === 'all'" type="button" class="primary-button" @click="openNewTask" :disabled="isOffline"><PhPlus :size="18" /> Crear tarea</button>
           </div>
           <section v-else class="tasks-grid" aria-label="Listado de tareas">
             <article v-for="task in filteredTasks" :key="task.id" class="task-card" :class="[`task-${task.importance}`, `task-status-${task.status}`]">
               <div class="task-card-topline">
                 <span class="task-importance"><i></i>{{ taskImportanceLabel(task.importance) }}</span>
                 <div class="task-card-actions">
-                  <button type="button" class="card-icon-button" :aria-label="`Editar ${task.title}`" title="Editar" @click="editTask(task)"><PhPencilSimple :size="18" /></button>
-                  <button type="button" class="card-icon-button danger" :aria-label="`Borrar ${task.title}`" title="Borrar" @click="deleteTask(task)"><PhTrash :size="18" /></button>
+                  <button type="button" class="card-icon-button" :aria-label="`Editar ${task.title}`" title="Editar" @click="editTask(task)" :disabled="isOffline"><PhPencilSimple :size="18" /></button>
+                  <button type="button" class="card-icon-button danger" :aria-label="`Borrar ${task.title}`" title="Borrar" @click="deleteTask(task)" :disabled="isOffline"><PhTrash :size="18" /></button>
                 </div>
               </div>
               <h2>{{ task.title }}</h2>
@@ -4117,7 +4332,7 @@ onUnmounted(() => {
                 <span v-if="task.reminders?.length" :title="task.reminders.map(taskReminderLabel).join(', ')"><PhBell :size="16" /> {{ task.reminders.length }} {{ task.reminders.length === 1 ? 'aviso' : 'avisos' }}</span>
               </div>
               <div class="task-card-footer">
-                <label class="task-status-select"><span class="sr-only">Estado de {{ task.title }}</span><select :value="task.status" @change="changeTaskStatus(task, $event.target.value)"><option v-for="status in taskStatuses" :key="status.id" :value="status.id">{{ status.label }}</option></select><PhCaretDown :size="15" /></label>
+                <label class="task-status-select"><span class="sr-only">Estado de {{ task.title }}</span><select :value="task.status" :disabled="isOffline" @change="changeTaskStatus(task, $event.target.value)"><option v-for="status in taskStatuses" :key="status.id" :value="status.id">{{ status.label }}</option></select><PhCaretDown :size="15" /></label>
                 <small>{{ taskStatusLabel(task.status) }}</small>
               </div>
             </article>
@@ -4252,7 +4467,7 @@ onUnmounted(() => {
                         v-for="dish in currentDay(day.isoDate, day.weekStart).meals[meal].items"
                         :key="dish"
                         class="dish-chip"
-                        draggable="true"
+                        :draggable="!isOffline"
                         role="button"
                         tabindex="0"
                         :title="`Arrastra ${dish} a otro día. Haz doble clic o doble toque para abrir su ficha.`"
@@ -4271,6 +4486,7 @@ onUnmounted(() => {
                       v-if="!currentDay(day.isoDate, day.weekStart).meals[meal].items.length"
                       class="empty-meal"
                       @click.stop="openEditor(day.isoDate, day.weekStart)"
+                      :disabled="isOffline"
                     >
                       Añadir plato <PhPlus :size="17" weight="regular" />
                     </button>
@@ -4291,13 +4507,13 @@ onUnmounted(() => {
                   </div>
                 </div>
               </div>
-              <button class="edit-day" :aria-label="`Editar menú del ${formatDay(day.date)}`" @click="openEditor(day.isoDate, day.weekStart)">
+              <button class="edit-day" :aria-label="`Editar menú del ${formatDay(day.date)}`" @click="openEditor(day.isoDate, day.weekStart)" :disabled="isOffline">
                 Editar día <PhArrowRight :size="17" weight="regular" />
               </button>
             </article>
             <div class="infinite-status" aria-live="polite">
               <div v-if="loadingMore" class="spinner"></div>
-              {{ loadingMore ? 'Cargando más días…' : 'Sigue bajando para ver más días' }}
+              {{ loadingMore ? 'Cargando más días…' : (isOffline ? 'Solo se muestran las fechas guardadas.' : 'Sigue bajando para ver más días') }}
             </div>
           </section>
         </template>
@@ -4345,7 +4561,7 @@ onUnmounted(() => {
             </div>
           </section>
         </div>
-        <div class="modal-footer"><button type="button" class="secondary-button" :disabled="taskSaving" @click="closeTaskEditor">Cancelar</button><button type="submit" class="primary-button" :disabled="taskSaving || !taskDraft.title.trim()">{{ taskSaving ? 'Guardando…' : 'Guardar tarea' }}</button></div>
+        <div class="modal-footer"><button type="button" class="secondary-button" :disabled="taskSaving" @click="closeTaskEditor">Cancelar</button><button type="submit" class="primary-button" :disabled="isOffline || taskSaving || !taskDraft.title.trim()">{{ taskSaving ? 'Guardando…' : 'Guardar tarea' }}</button></div>
       </form>
     </dialog>
 
@@ -4378,8 +4594,8 @@ onUnmounted(() => {
                   <small>No cierres esta ventana</small>
                 </div>
               </div>
-              <label class="photo-upload-button" :class="{ uploading: Boolean(photoUploadingDish) }"><PhSpinnerGap v-if="photoUploadingDish" :size="17" class="spin-icon" /><PhCamera v-else :size="17" /> {{ photoUploadingDish ? 'Subiendo foto…' : (dishEditorDish?.photo_url ? 'Cambiar foto' : 'Elegir o hacer foto') }}<input type="file" accept="image/*" :disabled="Boolean(photoUploadingDish) || dishEditorDish?.source === 'admin' || dishEditorDish?.group_photo_only" @change="uploadDishPhoto($event, dishEditorDish)" /></label>
-              <button v-if="dishEditorDish?.photo_url" type="button" class="photo-remove-button" :disabled="Boolean(photoDeletingDish) || Boolean(photoUploadingDish) || dishEditorDish?.source === 'admin' || dishEditorDish?.group_photo_only" @click="removeDishPhoto(dishEditorDish)"><PhTrash :size="16" /> {{ photoDeletingDish ? 'Eliminando…' : 'Eliminar foto' }}</button>
+              <label class="photo-upload-button" :class="{ uploading: Boolean(photoUploadingDish) }"><PhSpinnerGap v-if="photoUploadingDish" :size="17" class="spin-icon" /><PhCamera v-else :size="17" /> {{ photoUploadingDish ? 'Subiendo foto…' : (dishEditorDish?.photo_url ? 'Cambiar foto' : 'Elegir o hacer foto') }}<input type="file" accept="image/*" :disabled="isOffline || Boolean(photoUploadingDish) || dishEditorDish?.source === 'admin' || dishEditorDish?.group_photo_only" @change="uploadDishPhoto($event, dishEditorDish)" /></label>
+              <button v-if="dishEditorDish?.photo_url" type="button" class="photo-remove-button" :disabled="isOffline || Boolean(photoDeletingDish) || Boolean(photoUploadingDish) || dishEditorDish?.source === 'admin' || dishEditorDish?.group_photo_only" @click="removeDishPhoto(dishEditorDish)"><PhTrash :size="16" /> {{ photoDeletingDish ? 'Eliminando…' : 'Eliminar foto' }}</button>
               <small class="field-help">Elige una foto o hazla ahora · Se comprime a 500 px de ancho</small>
             </div>
             <div class="dish-editor-fields">
@@ -4410,7 +4626,7 @@ onUnmounted(() => {
               </div>
               <div class="dish-rating-control">
                 <div class="dish-rating-stars" role="radiogroup" aria-label="Mi puntuación">
-                  <button v-for="star in 5" :key="star" type="button" class="dish-rating-star" :class="{ active: activeDishRatingStar(star) }" :disabled="dishRatingSaving" :aria-label="dishRatingAriaLabel(star)" :aria-checked="dishStatsData.my_rating === star" role="radio" @mouseenter="dishRatingHover = star" @mouseleave="dishRatingHover = 0" @focus="dishRatingHover = star" @blur="dishRatingHover = 0" @click="saveDishRating(star)"><PhStar :size="28" :weight="dishRatingStarWeight(star)" /></button>
+                  <button v-for="star in 5" :key="star" type="button" class="dish-rating-star" :class="{ active: activeDishRatingStar(star) }" :disabled="isOffline || dishRatingSaving" :aria-label="dishRatingAriaLabel(star)" :aria-checked="dishStatsData.my_rating === star" role="radio" @mouseenter="dishRatingHover = star" @mouseleave="dishRatingHover = 0" @focus="dishRatingHover = star" @blur="dishRatingHover = 0" @click="saveDishRating(star)"><PhStar :size="28" :weight="dishRatingStarWeight(star)" /></button>
                 </div>
                 <span class="dish-rating-mine">{{ dishRatingMineLabel(dishStatsData.my_rating) }}</span>
                 <span v-if="dishRatingSaving" class="dish-rating-saving">Guardando…</span>
@@ -4418,7 +4634,7 @@ onUnmounted(() => {
             </section>
           </div>
           <div v-else-if="dishEditorTab === 'ingredients' && dishDetailDraft.type !== 'purchased'" class="dish-editor-tab-content">
-            <div class="dish-tab-intro"><div><span class="field-kicker">INGREDIENTES</span><h3>Lo que necesitas para prepararlo</h3></div><button type="button" class="secondary-button" @click="generateDishIngredients"><PhSparkle :size="17" weight="fill" /> Generar con IA</button></div>
+            <div class="dish-tab-intro"><div><span class="field-kicker">INGREDIENTES</span><h3>Lo que necesitas para prepararlo</h3></div><button type="button" class="secondary-button" @click="generateDishIngredients" :disabled="isOffline"><PhSparkle :size="17" weight="fill" /> Generar con IA</button></div>
             <p class="muted">Añádelos uno a uno; se reutilizarán en tu lista de la compra.</p>
             <div class="dish-ingredients-list">
               <div v-for="(_, index) in dishIngredientsDraft" :key="index" class="ingredient-row">
@@ -4439,7 +4655,7 @@ onUnmounted(() => {
           <div v-else-if="dishEditorTab === 'description'" class="dish-editor-tab-content"><label class="field-label"><span>Descripción breve</span><textarea v-model="dishDetailDraft.description" rows="8" maxlength="1000" placeholder="Cuenta qué hace especial a este plato, cuándo sueles prepararlo o con qué acompañarlo."></textarea></label><p class="field-help">Una frase clara ayuda a elegirlo cuando estés planificando la semana.</p></div>
           <div v-else class="dish-editor-tab-content"><label class="field-label"><span>Receta</span><textarea v-model="dishDetailDraft.recipe" rows="12" maxlength="5000" placeholder="1. Prepara los ingredientes…\n2. Cocina a fuego medio…\n3. Sirve y disfruta."></textarea></label><p class="field-help">Puedes escribir pasos, tiempos y trucos de cocina.</p></div>
         </div>
-        <div class="modal-footer dish-editor-footer"><button type="button" class="secondary-button" :disabled="dishDetailSaving" @click="closeDishEditor">Cancelar</button><button type="submit" class="primary-button" :disabled="dishDetailSaving">{{ dishDetailSaving ? 'Guardando…' : 'Guardar cambios' }}</button></div>
+        <div class="modal-footer dish-editor-footer"><button type="button" class="secondary-button" :disabled="dishDetailSaving" @click="closeDishEditor">Cancelar</button><button type="submit" class="primary-button" :disabled="isOffline || dishDetailSaving">{{ dishDetailSaving ? 'Guardando…' : 'Guardar cambios' }}</button></div>
       </form>
     </dialog>
 
@@ -4490,7 +4706,7 @@ onUnmounted(() => {
           <label class="field-label"><span>Supermercado</span><span class="supermarket-select ingredient-editor-supermarket-select"><img :class="{ 'supermarket-logo-dark': isDarkSupermarketLogo(ingredientEditorSupermarket) }" :src="supermarketLogo(ingredientEditorSupermarket)" :alt="`Logo de ${ingredientEditorSupermarket?.name || 'supermercado'}`" /><select v-model.number="ingredientDetailDraft.supermarket_id" aria-label="Supermercado del ingrediente"><option value="0">{{ group?.default_supermarket?.name || 'Del grupo' }}</option><option v-for="supermarket in supermarkets" :key="supermarket.id" :value="supermarket.id">{{ supermarket.name }}</option></select></span><small class="field-help">Si eliges «Del grupo», usará el supermercado por defecto del grupo.</small></label>
           <label class="ingredient-editor-check"><input v-model="ingredientDetailDraft.exclude_from_shopping" type="checkbox" /><span><strong>No añadir a la lista de la compra</strong><small>Este ingrediente seguirá disponible en tus platos, pero no se propondrá al generar compras.</small></span></label>
         </div>
-        <div class="modal-footer ingredient-editor-footer"><button type="button" class="secondary-button" :disabled="ingredientEditorSaving" @click="closeIngredientEditor">Cancelar</button><button type="submit" class="primary-button" :disabled="ingredientEditorSaving">{{ ingredientEditorSaving ? 'Guardando…' : 'Guardar cambios' }}</button></div>
+        <div class="modal-footer ingredient-editor-footer"><button type="button" class="secondary-button" :disabled="ingredientEditorSaving" @click="closeIngredientEditor">Cancelar</button><button type="submit" class="primary-button" :disabled="isOffline || ingredientEditorSaving">{{ ingredientEditorSaving ? 'Guardando…' : 'Guardar cambios' }}</button></div>
       </form>
     </dialog>
 
@@ -4564,7 +4780,7 @@ onUnmounted(() => {
           <button
             type="button"
             class="secondary-button"
-            :disabled="dishIngredientsSaving || dishIngredientsGenerating"
+            :disabled="isOffline || dishIngredientsSaving || dishIngredientsGenerating"
             @click="generateDishIngredients"
           >
             <PhSparkle :size="17" weight="fill" />
@@ -4579,7 +4795,7 @@ onUnmounted(() => {
             >
               Cancelar
             </button>
-            <button type="submit" class="primary-button" :disabled="dishIngredientsSaving || dishIngredientsGenerating">
+            <button type="submit" class="primary-button" :disabled="isOffline || dishIngredientsSaving || dishIngredientsGenerating">
               {{ dishIngredientsSaving ? 'Guardando…' : 'Guardar ingredientes' }}
             </button>
           </div>
@@ -4613,7 +4829,7 @@ onUnmounted(() => {
         </div>
         <div class="modal-footer">
           <button type="button" class="secondary-button" @click="closeTupperEditor">Cancelar</button>
-          <button type="submit" class="primary-button">{{ tupperDraft.id ? 'Guardar cambios' : 'Guardar tupper' }}</button>
+          <button type="submit" class="primary-button" :disabled="isOffline">{{ tupperDraft.id ? 'Guardar cambios' : 'Guardar tupper' }}</button>
         </div>
       </form>
     </dialog>
@@ -4929,6 +5145,7 @@ onUnmounted(() => {
                           class="send-alert-button"
                           :aria-label="`Enviar ahora el aviso ${dayAlertName(alert)} para ${mealLabels[meal].toLowerCase()}`"
                           :disabled="
+                            isOffline ||
                             Boolean(sendingAlertKey) ||
                             saving ||
                             (alert.type === 'custom' &&
@@ -4990,7 +5207,7 @@ onUnmounted(() => {
           <button
             v-if="draftDayCompleted && draftDayHasMeals"
             class="telegram-reminder-button"
-            :disabled="saving || remindingGroup"
+            :disabled="isOffline || saving || remindingGroup"
             @click="remindGroup"
           >
             <PhTelegramLogo :size="18" />
@@ -4998,7 +5215,7 @@ onUnmounted(() => {
           </button>
           <div class="day-save-actions">
             <button class="secondary-button" :disabled="saving" @click="closeEditor">Cancelar</button>
-            <button class="primary-button" :disabled="saving || remindingGroup" @click="saveDay">
+            <button class="primary-button" :disabled="isOffline || saving || remindingGroup" @click="saveDay">
               {{ saving ? 'Guardando…' : 'Guardar día' }}
             </button>
           </div>
@@ -5176,7 +5393,7 @@ onUnmounted(() => {
               v-if="!calendarFeedLink"
               type="button"
               class="secondary-button calendar-export-button"
-              :disabled="calendarFeedLoading"
+              :disabled="isOffline || calendarFeedLoading"
               @click="loadCalendarFeedLink"
             >
               <PhCalendarCheck :size="18" />
@@ -5210,7 +5427,7 @@ onUnmounted(() => {
               <p class="eyebrow">AVISOS</p>
               <h3>Avisos globales</h3>
             </div>
-            <button class="text-button" @click="openNewAlert">Nuevo</button>
+            <button class="text-button" @click="openNewAlert" :disabled="isOffline">Nuevo</button>
           </div>
           <p class="muted">
             Crea avisos reutilizables y decide en qué comidas aparecen por defecto.
@@ -5254,6 +5471,7 @@ onUnmounted(() => {
                   class="remove-button"
                   title="Borrar aviso"
                   @click="deleteAlert(entry.alert.id)"
+                  :disabled="isOffline"
                 >
                   <PhX :size="16" weight="regular" />
                 </button>
@@ -5329,7 +5547,7 @@ onUnmounted(() => {
                         max="9999"
                     /></label>
                   </div>
-                  <button class="primary-button" :disabled="saving" @click="saveAlert">
+                  <button class="primary-button" :disabled="isOffline || saving" @click="saveAlert">
                     {{ alertDraft.id ? 'Actualizar aviso' : 'Crear aviso' }}
                   </button>
                 </div>
@@ -5358,7 +5576,7 @@ onUnmounted(() => {
                 <option v-for="supermarket in supermarkets" :key="supermarket.id" :value="supermarket.id">{{ supermarket.name }}</option>
               </select>
             </label>
-            <button v-if="isGroupOwner" type="submit" class="secondary-button" :disabled="saving">Guardar</button>
+            <button v-if="isGroupOwner" type="submit" class="secondary-button" :disabled="isOffline || saving">Guardar</button>
           </form>
           <div class="group-code">
             <code>{{ group.invite_code }}</code
@@ -5367,7 +5585,7 @@ onUnmounted(() => {
           <form v-if="isGroupOwner" class="inline-form" @submit.prevent="inviteMember">
             <input v-model="inviteEmail" aria-label="Correo electrónico de la persona a invitar" autocomplete="email" type="email" placeholder="Email para invitar" /><button
               class="secondary-button"
-              :disabled="saving"
+              :disabled="isOffline || saving"
             >
               Invitar
             </button>
@@ -5382,12 +5600,12 @@ onUnmounted(() => {
           <form class="inline-form" @submit.prevent="joinGroup">
             <input v-model="joinCode" aria-label="Código de invitación al grupo" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="Código de otro grupo" /><button
               class="secondary-button"
-              :disabled="saving"
+              :disabled="isOffline || saving"
             >
               Unirse
             </button>
           </form>
-          <button class="danger-button" :disabled="saving" @click="leaveGroup">
+          <button class="danger-button" :disabled="isOffline || saving" @click="leaveGroup">
             Salir del grupo
           </button>
         </section>
@@ -5422,7 +5640,7 @@ onUnmounted(() => {
                 /><span>{{ type.label }}</span></label
               >
             </div>
-            <button class="primary-button" :disabled="saving" @click="savePreferences">
+            <button class="primary-button" :disabled="isOffline || saving" @click="savePreferences">
               Guardar preferencias
             </button>
           </section>
@@ -5496,7 +5714,7 @@ onUnmounted(() => {
                   </button>
                 </div>
               </div>
-              <button class="primary-button" :disabled="saving" @click="saveOption">
+              <button class="primary-button" :disabled="isOffline || saving" @click="saveOption">
                 {{ optionDraft.id ? 'Actualizar opción' : 'Crear opción' }}
               </button>
             </div>
@@ -5516,6 +5734,7 @@ onUnmounted(() => {
                   class="remove-button"
                   title="Borrar opción"
                   @click="deleteOption(option.id)"
+                  :disabled="isOffline"
                 >
                   <PhX :size="17" weight="regular" />
                 </button>
@@ -5525,7 +5744,7 @@ onUnmounted(() => {
         </section>
         <div class="modal-footer">
           <button class="secondary-button" @click="goToDashboard">Volver al menú</button
-          ><button class="primary-button" :disabled="saving" @click="savePreferences">
+          ><button class="primary-button" :disabled="isOffline || saving" @click="savePreferences">
             Guardar ajustes
           </button>
         </div>
@@ -5564,12 +5783,12 @@ onUnmounted(() => {
             </div>
           </div>
           <div class="telegram-actions">
-            <button class="secondary-button" :disabled="telegramTesting" @click="testTelegram">
+            <button class="secondary-button" :disabled="isOffline || telegramTesting" @click="testTelegram">
               <PhTelegramLogo :size="18" /> {{ telegramTesting ? 'Enviando…' : 'Enviar prueba' }}
             </button>
             <button
               class="danger-button"
-              :disabled="telegramStatusLoading"
+              :disabled="isOffline || telegramStatusLoading"
               @click="disconnectTelegram"
             >
               Desconectar
@@ -5586,7 +5805,7 @@ onUnmounted(() => {
           </div>
           <button
             class="primary-button telegram-connect-button"
-            :disabled="telegramLinking || telegramStatusLoading"
+            :disabled="isOffline || telegramLinking || telegramStatusLoading"
             @click="connectTelegram"
           >
             <PhTelegramLogo :size="19" />

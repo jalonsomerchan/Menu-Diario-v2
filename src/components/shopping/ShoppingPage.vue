@@ -23,6 +23,7 @@ const props = defineProps({
   rangeDraft: { type: Object, required: true },
   range: { type: Object, required: true },
   loading: Boolean,
+  offline: Boolean,
   loadError: { type: String, default: '' },
   generating: Boolean,
   warning: { type: String, default: '' },
@@ -254,7 +255,7 @@ const formatDate = (value) =>
               <span>{{ dish.name }}</span
               ><button
                 type="button"
-                :disabled="generating || loading"
+                :disabled="offline || generating || loading"
                 :aria-label="`Añadir ingredientes de ${dish.name}`"
                 @click="emit('edit-dish', dish)"
               >
@@ -265,7 +266,7 @@ const formatDate = (value) =>
           <button
             type="button"
             class="primary-button"
-            :disabled="generating || loading"
+            :disabled="offline || generating || loading"
             @click="emit('complete')"
           >
             <PhSpinnerGap v-if="generating" :size="18" class="spin-icon" /><PhSparkle
@@ -376,7 +377,7 @@ const formatDate = (value) =>
           ><button
             type="button"
             class="secondary-button"
-            :disabled="!pending"
+            :disabled="offline || !pending"
             @click="emit('alexa')"
           >
             <PhSpeakerHigh :size="18" /> Alexa</button

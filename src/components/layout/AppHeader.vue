@@ -20,6 +20,7 @@ defineProps({
   asset: { type: Function, required: true },
   routeName: { type: String, default: '' },
   menuOpen: Boolean,
+  offline: Boolean,
   notificationsOpen: Boolean,
   notifications: { type: Array, default: () => [] },
   unreadCount: { type: Number, default: 0 },
@@ -127,6 +128,7 @@ const navigation = [
               v-if="unreadCount"
               type="button"
               class="text-button"
+              :disabled="offline"
               @click="$emit('mark-all-read')"
             >
               Marcar todas como leídas
@@ -150,6 +152,7 @@ const navigation = [
                 v-if="!notification.read"
                 type="button"
                 class="text-button"
+                :disabled="offline"
                 @click="$emit('mark-read', notification)"
               >
                 Marcar leída

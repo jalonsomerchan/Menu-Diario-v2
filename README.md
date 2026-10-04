@@ -47,6 +47,14 @@ npm run lint
 
 La aplicación incluye manifest, iconos instalables, service worker para la shell offline y metadatos para iOS/Android. Para probar la instalación en local, genera una build y sirve `dist` con `npm run preview`; la instalación requiere HTTPS o `localhost`.
 
+### Modo sin conexión
+
+Los datos consultados se guardan en este navegador, separados por cuenta y API. Al perder la conexión, si Firebase no puede comprobar la sesión, o si la API falla o tarda más de 20 segundos, la aplicación permite consultar esa copia. También se puede activar con **Usar sin conexión**. El aviso muestra cuándo se actualizó la copia; solo están disponibles las pantallas y fechas guardadas, sin inventar días vacíos para fechas desconocidas.
+
+En este modo se bloquean los cambios, las fotos, la IA y los envíos a Telegram y Alexa. No se guardan operaciones pendientes ni se reenvían al reconectar. **Reintentar conexión** comprueba la sesión y hace una lectura del servidor antes de habilitar los cambios; la recuperación de red también inicia esa comprobación, salvo que se haya elegido el modo sin conexión manualmente. Cerrar sesión borra la caché de esa cuenta y el acceso local.
+
+La build incluye JS y CSS en la caché del service worker para poder recargar y abrir rutas sin internet después de una visita con conexión. No hace falta instalar la PWA. Si el navegador impide el almacenamiento, el aviso lo indica y la copia solo dura mientras la página permanece abierta. Las fotos externas necesitan conexión. Los enlaces temporales a menús compartidos no se guardan en la caché de datos.
+
 ## Despliegue en GitHub Pages
 
 El workflow de [GitHub Actions](.github/workflows/deploy.yml) publica automáticamente la carpeta `dist` en GitHub Pages cada vez que se actualiza `main`. El frontend está preparado para el dominio personalizado `https://menudiario2.alon.one/`, usa la base `/` y genera `404.html` para mantener funcionando las rutas de Vue Router.

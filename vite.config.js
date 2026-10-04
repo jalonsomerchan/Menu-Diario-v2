@@ -1,5 +1,8 @@
 import { fileURLToPath, URL } from 'node:url'
 import process from 'node:process'
+import { createHash } from 'node:crypto'
+import { readFile, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
@@ -16,6 +19,25 @@ export default defineConfig({
   plugins: [
     vue(),
     vueDevTools(),
+    {
+      name: 'offline-app-shell',
+      apply: 'build',
+      async writeBundle(options, bundle) {
+        const assets = Object.keys(bundle)
+          .filter((path) => /\.(js|css)$/.test(path))
+          .sort()
+        const source = await readFile(new URL('./public/sw.js', import.meta.url), 'utf8')
+        const index = await readFile(resolve(options.dir, 'index.html'), 'utf8')
+        const version = createHash('sha256')
+          .update(source + index + assets.join('\n'))
+          .digest('hex')
+          .slice(0, 12)
+        const worker = source
+          .replace('__BUILD_VERSION__', version)
+          .replace('/* __BUILD_ASSETS__ */ []', JSON.stringify(assets.map((path) => `./${path}`)))
+        await writeFile(resolve(options.dir, 'sw.js'), worker)
+      },
+    },
   ],
   resolve: {
     alias: {

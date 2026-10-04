@@ -25,7 +25,11 @@ export async function getFirebaseAuth() {
     auth: authModule.getAuth(app),
     authModule,
   }))
-  return authPromise
+  return authPromise.catch((reason) => {
+    appPromise = undefined
+    authPromise = undefined
+    throw reason
+  })
 }
 
 export async function signInWithGoogle() {

@@ -1,4 +1,6 @@
-const configuredBase = import.meta.env.VITE_API_BASE
+import { offlineAccess } from './offline.js'
+
+const configuredBase = import.meta.env?.VITE_API_BASE
 const defaultBase =
   typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
     ? 'http://localhost/OV2/api'
@@ -28,81 +30,142 @@ function responseErrorMessage(payload, status) {
   return payload.error_id ? `${message} [${payload.error_id}]` : message
 }
 
-export async function apiRequest(path, token, options = {}) {
-  const response = await fetch(`${API_BASE}/${path.replace(/^\//, '')}`, {
-    ...options,
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      ...options.headers,
-    },
-  })
-  const payload = await response.json().catch((reason) => {
-    if (options.signal?.aborted) throw reason
-    return {}
-  })
-  if (!response.ok || payload.ok === false) {
-    const authReason = import.meta.env.DEV ? payload.details?.auth?.reason : ''
-    const detail = authReason ? ` (${authReason})` : ''
+export function createApiClient({
+  baseUrl = API_BASE,
+  access = offlineAccess,
+  fetcher = (...args) => fetch(...args),
+  timeoutMs = 20000,
+} = {}) {
+  const cachedRead = (path) => {
+    const cached = access.read(path)
+    if (cached !== null) return cached
     throw new ApiError(
-      `${responseErrorMessage(payload, response.status)}${detail}`,
-      {
-        status: response.status,
-        code: payload.code || '',
-        details: payload.details || null,
-      },
+      'No hay una copia guardada de estos datos. Ábrelos con conexión para poder consultarlos después.',
+      { code: 'offline_cache_miss' },
     )
   }
-  return payload.data ?? payload
-}
-
-export async function getJson(path, token) {
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 20000)
-  try {
-    return await apiRequest(path, token, { signal: controller.signal })
-  } catch (reason) {
-    if (controller.signal.aborted) {
-      throw new ApiError('El servidor está tardando demasiado. Comprueba tu conexión y vuelve a intentarlo.', { code: 'timeout' })
+  const assertCanWrite = () => {
+    if (!access.canRequest()) {
+      throw new ApiError(
+        'Estás en modo sin conexión. Solo puedes consultar los datos guardados; no se enviarán ni quedarán cambios pendientes.',
+        { code: 'offline_read_only' },
+      )
     }
-    if (reason instanceof TypeError) {
-      throw new ApiError('No se pudo conectar con el servidor. Comprueba tu conexión y vuelve a intentarlo.', { code: 'network' })
-    }
-    throw reason
-  } finally {
-    clearTimeout(timeout)
   }
-}
-export function postJson(path, token, body) {
-  return apiRequest(path, token, { method: 'POST', body: JSON.stringify(body) })
-}
 
-export async function uploadFile(path, token, file, fields = {}) {
-  const formData = new FormData()
-  Object.entries(fields).forEach(([key, value]) => formData.append(key, String(value)))
-  formData.append('file', file)
+  async function request(path, token, options = {}) {
+    path = path.replace(/^\//, '')
+    const { reconnect = false, ...fetchOptions } = options
+    const isRead = (options.method || 'GET').toUpperCase() === 'GET'
+    if (!isRead) assertCanWrite()
+    else if (!access.canRequest() && !reconnect) {
+      if (!access.getState().offline) access.goOffline('connection')
+      return cachedRead(path)
+    }
+    if (reconnect && (access.getState().manual || globalThis.navigator?.onLine === false))
+      return cachedRead(path)
+    const requestedUser = access.userId()
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    options.signal?.addEventListener('abort', abort, { once: true })
+    if (options.signal?.aborted) controller.abort()
+    const timeout = setTimeout(abort, timeoutMs)
+    let data
+    try {
+      const response = await fetcher(`${baseUrl}/${path}`, {
+        ...fetchOptions,
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...options.headers,
+        },
+      })
+      let payload
+      try {
+        payload = await response.json()
+      } catch {
+        // Keep authentication/validation failures distinct from an unavailable server.
+        if (response.status >= 400 && response.status < 500) {
+          throw new ApiError(`La API respondió con ${response.status}.`, {
+            status: response.status,
+          })
+        }
+        throw new ApiError('El servidor no ha devuelto datos válidos.', {
+          status: response.status,
+          code: 'invalid_response',
+        })
+      }
+      if (!payload || typeof payload !== 'object')
+        throw new ApiError('El servidor no ha devuelto datos válidos.', {
+          status: response.status,
+          code: 'invalid_response',
+        })
+      if (!response.ok || payload.ok === false) {
+        const authReason = import.meta.env?.DEV ? payload.details?.auth?.reason : ''
+        throw new ApiError(
+          `${responseErrorMessage(payload, response.status)}${authReason ? ` (${authReason})` : ''}`,
+          {
+            status: response.status,
+            code: payload.code || '',
+            details: payload.details || null,
+          },
+        )
+      }
+      data = payload.data ?? payload
+    } catch (reason) {
+      if (options.signal?.aborted) throw reason
+      const unavailable =
+        reason instanceof TypeError ||
+        controller.signal.aborted ||
+        (reason instanceof ApiError &&
+          (reason.status >= 500 ||
+            (reason.code === 'invalid_response' && !(reason.status >= 400 && reason.status < 500))))
+      if (!unavailable) throw reason
+      access.goOffline(reason instanceof ApiError && reason.status >= 500 ? 'server' : 'connection')
+      if (isRead && requestedUser === access.userId()) return cachedRead(path)
+      throw new ApiError(
+        'No se pudo confirmar la operación. Revisa los datos al recuperar la conexión. No se reintentará ni se enviará automáticamente.',
+        { code: controller.signal.aborted ? 'timeout' : 'network' },
+      )
+    } finally {
+      clearTimeout(timeout)
+      options.signal?.removeEventListener('abort', abort)
+    }
+    if (requestedUser && requestedUser !== access.userId()) {
+      throw new ApiError('La sesión ha cambiado. Vuelve a cargar los datos de tu cuenta.', {
+        code: 'session_changed',
+      })
+    }
+    if (requestedUser === access.userId()) {
+      let body = {}
+      if (typeof options.body === 'string') {
+        try {
+          body = JSON.parse(options.body)
+        } catch {
+          /* No JSON body to reconcile. */
+        }
+      }
+      access.save(path, data, body)
+      if (isRead) access.markConnected()
+    }
+    return data
+  }
 
-  const response = await fetch(`${API_BASE}/${path.replace(/^\//, '')}`, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Bearer ${token}`,
+  return {
+    apiRequest: request,
+    getJson: (path, token, options = {}) => request(path, token, options),
+    postJson: (path, token, body) =>
+      request(path, token, { method: 'POST', body: JSON.stringify(body) }),
+    uploadFile(path, token, file, fields = {}) {
+      assertCanWrite()
+      const formData = new FormData()
+      Object.entries(fields).forEach(([key, value]) => formData.append(key, String(value)))
+      formData.append('file', file)
+      return request(path, token, { method: 'POST', body: formData })
     },
-    body: formData,
-  })
-  const payload = await response.json().catch(() => ({}))
-  if (!response.ok || payload.ok === false) {
-    const authReason = import.meta.env.DEV ? payload.details?.auth?.reason : ''
-    const detail = authReason ? ` (${authReason})` : ''
-    throw new ApiError(
-      `${responseErrorMessage(payload, response.status)}${detail}`,
-      {
-        status: response.status,
-        code: payload.code || '',
-        details: payload.details || null,
-      },
-    )
   }
-  return payload.data ?? payload
 }
+
+export const { apiRequest, getJson, postJson, uploadFile } = createApiClient()
