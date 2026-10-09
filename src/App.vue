@@ -2518,6 +2518,30 @@ const shortcutKeyNotice = ref('')
 const shortcutDaysUrl = computed(() => `${API_BASE}/menudiario/shortcut_days?dias=7`)
 const shortcutAddDishUrl = computed(() => `${API_BASE}/menudiario/shortcut_add_dish`)
 const shortcutAddDishExample = '{\n  "fecha": "2026-10-12",\n  "plato": "Lentejas",\n  "comida": "comida"\n}'
+const shortcutAiPrompt = computed(() => [
+  'Quiero integrar Menu Diario con Atajos de iOS. Usa esta especificación exacta y crea un atajo sencillo, sin inventar endpoints.',
+  '',
+  `API base: ${API_BASE}`,
+  'Autenticación de cada llamada: cabecera X-API-Key: API_KEY_AQUI. No pongas la clave en la URL ni la imprimas en logs. Pídeme que copie la clave de Menu Diario > Ajustes > Atajos y la introduzca en un campo secreto del atajo; no la inventes ni la incluyas en código compartido.',
+  'Todas las respuestas son JSON. Las respuestas correctas tienen el formato {"ok":true,"data":...}. Las respuestas de error tienen {"ok":false,"code":"...","message":"...","status":400}.',
+  '',
+  '1) Consultar próximos días',
+  `Método: GET ${shortcutDaysUrl.value}`,
+  'Headers: X-API-Key: API_KEY_AQUI; Accept: application/json.',
+  'Parámetros opcionales: dias (entero de 1 a 31, por defecto 7); desde (fecha inicial YYYY-MM-DD, por defecto hoy en Europe/Madrid).',
+  'Ejemplo de respuesta: {"ok":true,"data":{"desde":"2026-10-09","dias":[{"fecha":"2026-10-09","desayuno":[],"comida":["Lentejas"],"cena":["Tortilla"]}]}}. El campo data.dias es una lista; cada comida contiene una lista de nombres.',
+  '',
+  '2) Añadir un plato a un día',
+  `Método: POST ${shortcutAddDishUrl.value}`,
+  'Headers: X-API-Key: API_KEY_AQUI; Accept: application/json; Content-Type: application/json.',
+  'Cuerpo JSON requerido: fecha (YYYY-MM-DD) y plato (nombre). Campo opcional comida: desayuno, comida o cena; por defecto comida. La API también acepta breakfast, lunch y dinner. Añade el plato sin borrar los anteriores y evita duplicar el mismo nombre en esa comida.',
+  'Ejemplo de cuerpo: {"fecha":"2026-10-12","plato":"Lentejas","comida":"comida"}.',
+  'Ejemplo de respuesta: {"ok":true,"data":{"fecha":"2026-10-12","comida":"lunch","platos":["Lentejas","Ensalada"]}}. En la respuesta comida usa breakfast, lunch o dinner.',
+  '',
+  'Errores habituales: API_KEY_REQUIRED (401, falta la clave o no es válida); INVALID_RANGE (400, fecha o número de días inválido); INVALID_DISH (400, falta fecha o plato); INVALID_MEAL (400, comida desconocida). Muestra el campo message si ocurre un error.',
+  '',
+  'Construye el atajo pedido y explícame qué acciones de Atajos debo añadir y qué variable seleccionar para leer fecha, plato y comida. Para la consulta, deja elegir el número de días y presenta cada fecha con sus platos. Para añadir, pide fecha, nombre del plato y comida, y muestra la confirmación devuelta por la API.',
+].join('\n'))
 const alertEditorOpen = ref(null)
 const settingsTabs = computed(() =>
   [
@@ -5468,6 +5492,12 @@ onUnmounted(() => {
             Consulta el menú de los próximos días o añade un plato desde un atajo de iOS. Ambos
             métodos usan una clave API personal en la cabecera <code>X-API-Key</code>.
           </p>
+          <div class="shortcut-ai-copy-row">
+            <button type="button" class="primary-button" @click="copyShortcutText(shortcutAiPrompt, 'Especificación copiada. Pégala en tu IA para crear el atajo.')">
+              Copiar instrucciones para una IA
+            </button>
+            <span class="field-help">Incluye endpoints, headers, ejemplos de petición y respuestas. La clave va como marcador para que la añadas tú.</span>
+          </div>
 
           <section class="shortcut-key-card">
             <div>
@@ -5517,20 +5547,62 @@ onUnmounted(() => {
           <section class="shortcut-method-card">
             <div class="shortcut-method-heading"><span class="shortcut-method-badge">GET</span><div><h4>Consultar próximos días</h4><p>Por defecto devuelve hoy y los próximos 6 días.</p></div></div>
             <label class="field-label"><span>URL</span><input :value="shortcutDaysUrl" readonly /></label>
-            <p class="field-help">Puedes cambiar <code>dias=7</code> (de 1 a 31) y añadir <code>&amp;desde=AAAA-MM-DD</code> para indicar la fecha inicial.</p>
+            <p class="field-help">Header requerido: <code>X-API-Key: TU_CLAVE</code>. También envía <code>Accept: application/json</code>. Puedes cambiar <code>dias=7</code> (de 1 a 31) y añadir <code>&amp;desde=AAAA-MM-DD</code> para indicar la fecha inicial.</p>
             <button type="button" class="secondary-button" @click="copyShortcutText(shortcutDaysUrl, 'URL de consulta copiada.')">Copiar URL</button>
-            <p class="shortcut-response-help">La respuesta contiene una lista con la fecha y los platos de desayuno, comida y cena.</p>
+            <div class="shortcut-request-example">
+              <span class="field-kicker">RESPUESTA 200 · JSON</span>
+              <pre><code>{
+  "ok": true,
+  "data": {
+    "desde": "2026-10-09",
+    "dias": [
+      { "fecha": "2026-10-09", "desayuno": [], "comida": ["Lentejas"], "cena": ["Tortilla"] }
+    ]
+  }
+}</code></pre>
+            </div>
+            <p class="shortcut-response-help"><code>dias</code> es una lista. Cada comida contiene nombres de platos; si no hay platos, devuelve una lista vacía.</p>
           </section>
 
           <section class="shortcut-method-card">
             <div class="shortcut-method-heading"><span class="shortcut-method-badge shortcut-method-post">POST</span><div><h4>Añadir un plato a un día</h4><p>Agrega el plato a la comida elegida sin borrar los que ya hay.</p></div></div>
             <label class="field-label"><span>URL</span><input :value="shortcutAddDishUrl" readonly /></label>
+            <p class="field-help">Headers: <code>X-API-Key: TU_CLAVE</code> y <code>Content-Type: application/json</code>. La comida es opcional; por defecto es <code>comida</code>.</p>
             <div class="shortcut-request-example">
               <span class="field-kicker">CUERPO JSON</span>
-              <pre><code>{ "fecha": "2026-10-12", "plato": "Lentejas", "comida": "comida" }</code></pre>
+              <pre><code>{
+  "fecha": "2026-10-12",
+  "plato": "Lentejas",
+  "comida": "comida"
+}</code></pre>
             </div>
-            <p class="field-help">La fecha debe tener formato <code>AAAA-MM-DD</code>. La comida es opcional; admite <code>desayuno</code>, <code>comida</code> o <code>cena</code>.</p>
+            <p class="field-help">La fecha debe tener formato <code>AAAA-MM-DD</code>. Valores admitidos: <code>desayuno</code>, <code>comida</code> o <code>cena</code>.</p>
             <button type="button" class="secondary-button" @click="copyShortcutText(shortcutAddDishExample, 'Ejemplo JSON copiado.')">Copiar ejemplo JSON</button>
+            <div class="shortcut-request-example">
+              <span class="field-kicker">RESPUESTA 200 · JSON</span>
+              <pre><code>{
+  "ok": true,
+  "data": {
+    "fecha": "2026-10-12",
+    "comida": "lunch",
+    "platos": ["Lentejas", "Ensalada"]
+  }
+}</code></pre>
+            </div>
+            <p class="shortcut-response-help">En la respuesta, <code>comida</code> usa el valor interno <code>breakfast</code>, <code>lunch</code> o <code>dinner</code>. El mismo plato no se repite si ya estaba asignado.</p>
+          </section>
+
+          <section class="shortcut-method-card shortcut-errors-card">
+            <h4>Errores y configuración</h4>
+            <p><code>API_KEY_REQUIRED</code> (401): falta la clave o no es válida.</p>
+            <p><code>INVALID_RANGE</code> (400): fecha o número de días incorrecto.</p>
+            <p><code>INVALID_DISH</code> (400): falta la fecha o el nombre del plato.</p>
+            <p><code>INVALID_MEAL</code> (400): la comida no es desayuno, comida o cena.</p>
+            <div class="shortcut-request-example">
+              <span class="field-kicker">FORMATO DE ERROR</span>
+              <pre><code>{ "ok": false, "code": "INVALID_MEAL", "message": "La comida debe ser desayuno, comida o cena.", "status": 400 }</code></pre>
+            </div>
+            <p class="shortcut-response-help">Para conectar Atajos, usa «Obtener contenido de URL». La clave se envía en un header, nunca en la URL. Al crear una clave nueva, la anterior queda invalidada.</p>
           </section>
 
           <p class="settings-note shortcut-setup-note">
