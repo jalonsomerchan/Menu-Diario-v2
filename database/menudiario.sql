@@ -351,6 +351,17 @@ CREATE TABLE IF NOT EXISTS md_menu_meals (
   CONSTRAINT fk_md_meal_day FOREIGN KEY (menu_day_id) REFERENCES md_menu_days(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- iOS Shortcuts use a per-user API key. Keep only its SHA-256 hash; the
+-- plaintext key is returned once by POST /menudiario/shortcut_key.
+CREATE TABLE IF NOT EXISTS md_shortcut_api_keys (
+  uid VARCHAR(128) NOT NULL,
+  key_hash CHAR(64) NOT NULL,
+  key_suffix CHAR(4) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (uid),
+  UNIQUE KEY uq_md_shortcut_key_hash (key_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS md_telegram_day_shares (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   group_id BIGINT UNSIGNED NOT NULL,

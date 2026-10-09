@@ -8294,3 +8294,79 @@ summary:focus-visible {
   .task-reminder-editor-row .field-label:first-child { grid-column: 1 / -1; }
   .task-reminder-due-hint { grid-column: 1 / -1; }
 }
+
+.shortcut-settings {
+  display: grid;
+  gap: 1rem;
+}
+.shortcut-settings > .section-heading { margin-bottom: 0; }
+.shortcut-settings > .muted { margin: -0.55rem 0 0; }
+.shortcut-key-card,
+.shortcut-method-card {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface, #fff);
+}
+.shortcut-key-card h4,
+.shortcut-method-card h4 {
+  margin: 0.2rem 0;
+  color: var(--text, #20302a);
+  font-size: 1rem;
+}
+.shortcut-key-card p,
+.shortcut-method-heading p { margin: 0.3rem 0 0; }
+.shortcut-key-field { margin: 0; }
+.shortcut-key-input-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.shortcut-key-input-row input {
+  min-width: 0;
+  flex: 1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.shortcut-key-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.shortcut-feedback { color: var(--green, #27634a); font-size: 0.84rem; }
+.shortcut-feedback-error { color: var(--danger, #a83b35); }
+.shortcut-method-heading { display: flex; align-items: center; gap: 0.75rem; }
+.shortcut-method-badge {
+  flex: 0 0 auto;
+  padding: 0.4rem 0.55rem;
+  color: #176643;
+  background: #e5f4eb;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.shortcut-method-post { color: #76530c; background: #fff2d3; }
+.shortcut-method-card > .field-label { margin: 0; }
+.shortcut-method-card > .field-help,
+.shortcut-response-help {
+  margin: -0.45rem 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+.shortcut-request-example {
+  padding: 0.8rem;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--soft, #f3f6f3);
+}
+.shortcut-request-example pre {
+  margin: 0.55rem 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 0.84rem;
+}
+.shortcut-setup-note { margin: 0; line-height: 1.55; }
+@media (max-width: 560px) {
+  .shortcut-key-input-row { align-items: stretch; flex-direction: column; }
+  .shortcut-key-input-row .secondary-button { align-self: flex-start; }
+  .shortcut-key-actions > button { flex: 1 1 auto; }
+}

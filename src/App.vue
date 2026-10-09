@@ -32,6 +32,7 @@ import {
   PhGoogleLogo,
   PhHeart,
   PhHouse,
+  PhKey,
   PhLeaf,
   PhLightning,
   PhList,
@@ -51,7 +52,7 @@ import {
   PhWarningCircle,
   PhX,
 } from '@phosphor-icons/vue'
-import { ApiError, getJson, postJson, uploadFile } from './lib/api'
+import { API_BASE, ApiError, getJson, postJson, uploadFile } from './lib/api'
 import { compressPhoto } from './lib/images'
 import { offlineAccess } from './lib/offline'
 import { filterAndSortDishes, filterAndSortIngredients, pagination } from './lib/catalog'
@@ -2509,6 +2510,14 @@ const isGroupOwner = computed(() =>
   Boolean(group.value && user.value && group.value.owner_uid === user.value.uid),
 )
 const activeSettingsTab = ref('configuration')
+const shortcutApiKey = ref('')
+const shortcutKeyVisible = ref(false)
+const shortcutKeySaving = ref(false)
+const shortcutKeyError = ref('')
+const shortcutKeyNotice = ref('')
+const shortcutDaysUrl = computed(() => `${API_BASE}/menudiario/shortcut_days?dias=7`)
+const shortcutAddDishUrl = computed(() => `${API_BASE}/menudiario/shortcut_add_dish`)
+const shortcutAddDishExample = '{\n  "fecha": "2026-10-12",\n  "plato": "Lentejas",\n  "comida": "comida"\n}'
 const alertEditorOpen = ref(null)
 const settingsTabs = computed(() =>
   [
@@ -2516,6 +2525,7 @@ const settingsTabs = computed(() =>
     { id: 'group', label: 'Grupo', icon: PhUsers },
     { id: 'alerts', label: 'Avisos', icon: PhBell, ownerOnly: true },
     { id: 'options', label: 'Opciones', icon: PhNote },
+    { id: 'shortcuts', label: 'Atajos', icon: PhKey },
     { id: 'telegram', label: 'Telegram', icon: PhTelegramLogo },
   ].filter((tab) => !tab.ownerOnly || isGroupOwner.value),
 )
@@ -2535,6 +2545,34 @@ async function copyInviteLink() {
   window.setTimeout(() => {
     notice.value = ''
   }, 3500)
+}
+async function generateShortcutApiKey() {
+  if (!requireConnection() || shortcutKeySaving.value) return
+  shortcutKeySaving.value = true
+  shortcutKeyError.value = ''
+  shortcutKeyNotice.value = ''
+  try {
+    await refreshToken()
+    const data = await postJson('menudiario/shortcut_key', userToken.value, {})
+    shortcutApiKey.value = data.api_key || ''
+    shortcutKeyVisible.value = true
+    if (!shortcutApiKey.value) throw new Error('El servidor no devolvió la clave API.')
+    shortcutKeyNotice.value = 'Clave creada. Cópiala ahora y guárdala en un lugar seguro.'
+  } catch (reason) {
+    shortcutKeyError.value = reason instanceof Error ? reason.message : 'No se pudo generar la clave API.'
+  } finally {
+    shortcutKeySaving.value = false
+  }
+}
+async function copyShortcutText(value, successMessage) {
+  if (!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+    shortcutKeyNotice.value = successMessage
+    shortcutKeyError.value = ''
+  } catch {
+    shortcutKeyError.value = 'No se pudo copiar. Selecciona y copia el texto manualmente.'
+  }
 }
 async function inviteMember() {
   if (!requireConnection()) return false
@@ -5417,6 +5455,89 @@ onUnmounted(() => {
               los próximos 12 meses.</small
             >
           </section>
+        </section>
+        <section v-if="activeSettingsTab === 'shortcuts'" class="settings-tab-panel shortcut-settings">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">INTEGRACIONES</p>
+              <h3>Usar Menu Diario con Atajos</h3>
+            </div>
+            <PhKey :size="23" weight="duotone" aria-hidden="true" />
+          </div>
+          <p class="muted">
+            Consulta el menú de los próximos días o añade un plato desde un atajo de iOS. Ambos
+            métodos usan una clave API personal en la cabecera <code>X-API-Key</code>.
+          </p>
+
+          <section class="shortcut-key-card">
+            <div>
+              <p class="field-kicker">CLAVE API PERSONAL</p>
+              <h4>{{ shortcutApiKey ? 'Tu clave nueva' : 'Genera una clave para Atajos' }}</h4>
+              <p class="muted">
+                La clave solo se muestra al crearla. Si ya tenías una y no la guardaste, crea otra;
+                la clave anterior dejará de funcionar.
+              </p>
+            </div>
+            <label v-if="shortcutApiKey" class="field-label shortcut-key-field">
+              <span>Guárdala en un lugar seguro</span>
+              <span class="shortcut-key-input-row">
+                <input
+                  :type="shortcutKeyVisible ? 'text' : 'password'"
+                  :value="shortcutApiKey"
+                  readonly
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="Clave API de Atajos"
+                />
+                <button type="button" class="secondary-button" @click="shortcutKeyVisible = !shortcutKeyVisible">
+                  {{ shortcutKeyVisible ? 'Ocultar' : 'Mostrar' }}
+                </button>
+              </span>
+            </label>
+            <div class="shortcut-key-actions">
+              <button
+                v-if="shortcutApiKey"
+                type="button"
+                class="secondary-button"
+                @click="copyShortcutText(shortcutApiKey, 'Clave copiada.')"
+              >Copiar clave</button>
+              <button
+                type="button"
+                class="primary-button"
+                :disabled="isOffline || shortcutKeySaving"
+                @click="generateShortcutApiKey"
+              >
+                {{ shortcutKeySaving ? 'Generando…' : (shortcutApiKey ? 'Crear una clave nueva' : 'Generar clave API') }}
+              </button>
+            </div>
+            <p v-if="shortcutKeyNotice" class="shortcut-feedback" role="status" aria-live="polite">{{ shortcutKeyNotice }}</p>
+            <p v-if="shortcutKeyError" class="shortcut-feedback shortcut-feedback-error" role="alert">{{ shortcutKeyError }}</p>
+          </section>
+
+          <section class="shortcut-method-card">
+            <div class="shortcut-method-heading"><span class="shortcut-method-badge">GET</span><div><h4>Consultar próximos días</h4><p>Por defecto devuelve hoy y los próximos 6 días.</p></div></div>
+            <label class="field-label"><span>URL</span><input :value="shortcutDaysUrl" readonly /></label>
+            <p class="field-help">Puedes cambiar <code>dias=7</code> (de 1 a 31) y añadir <code>&amp;desde=AAAA-MM-DD</code> para indicar la fecha inicial.</p>
+            <button type="button" class="secondary-button" @click="copyShortcutText(shortcutDaysUrl, 'URL de consulta copiada.')">Copiar URL</button>
+            <p class="shortcut-response-help">La respuesta contiene una lista con la fecha y los platos de desayuno, comida y cena.</p>
+          </section>
+
+          <section class="shortcut-method-card">
+            <div class="shortcut-method-heading"><span class="shortcut-method-badge shortcut-method-post">POST</span><div><h4>Añadir un plato a un día</h4><p>Agrega el plato a la comida elegida sin borrar los que ya hay.</p></div></div>
+            <label class="field-label"><span>URL</span><input :value="shortcutAddDishUrl" readonly /></label>
+            <div class="shortcut-request-example">
+              <span class="field-kicker">CUERPO JSON</span>
+              <pre><code>{ "fecha": "2026-10-12", "plato": "Lentejas", "comida": "comida" }</code></pre>
+            </div>
+            <p class="field-help">La fecha debe tener formato <code>AAAA-MM-DD</code>. La comida es opcional; admite <code>desayuno</code>, <code>comida</code> o <code>cena</code>.</p>
+            <button type="button" class="secondary-button" @click="copyShortcutText(shortcutAddDishExample, 'Ejemplo JSON copiado.')">Copiar ejemplo JSON</button>
+          </section>
+
+          <p class="settings-note shortcut-setup-note">
+            En Atajos, añade «Obtener contenido de URL», pega la URL, selecciona GET o POST y agrega
+            la cabecera <code>X-API-Key</code> con tu clave. Para POST, añade también
+            <code>Content-Type: application/json</code> y configura el cuerpo como JSON.
+          </p>
         </section>
         <section
           v-if="activeSettingsTab === 'alerts' && isGroupOwner"
