@@ -7393,7 +7393,7 @@ textarea:focus,
 .skeleton-edit {
   display: block;
   background: linear-gradient(100deg, #e7eef6 20%, #f8fbff 45%, #e7eef6 70%);
-  background-size: 260% 100%;
+  background-size: 100% 100%;
 }
 .skeleton-line {
   height: 0.72rem;
