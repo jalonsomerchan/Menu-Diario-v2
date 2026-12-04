@@ -69,7 +69,7 @@ const formatDate = (value) =>
   <div class="purchase-workspace">
     <header class="purchase-heading">
       <div>
-        <p class="eyebrow">DEL MENÚ A TU CESTA</p>
+        <p class="eyebrow">Del menú a tu cesta</p>
         <h1>Lista de la compra</h1>
         <p>Elige tus platos. Los ingredientes se añaden al momento.</p>
       </div>
@@ -144,7 +144,7 @@ const formatDate = (value) =>
       <section class="purchase-menu" aria-labelledby="purchase-menu-title" :aria-busy="loading">
         <div class="purchase-section-title">
           <div>
-            <span class="purchase-step">01 · TU MENÚ</span>
+            <span class="purchase-step">01 · tu menú</span>
             <h2 id="purchase-menu-title">Lo que vas a cocinar</h2>
             <p>{{ formatDate(range.from) }} — {{ formatDate(range.to) }}</p>
           </div>
@@ -236,7 +236,7 @@ const formatDate = (value) =>
       <section id="purchase-list" class="purchase-list" aria-labelledby="purchase-list-title">
         <div class="purchase-section-title">
           <div>
-            <span class="purchase-step">02 · TU COMPRA</span>
+            <span class="purchase-step">02 · tu compra</span>
             <h2 id="purchase-list-title">Todo lo que necesitas</h2>
             <p>Sin duplicados, por supermercado.</p>
           </div>
@@ -278,7 +278,7 @@ const formatDate = (value) =>
         </div>
         <div v-if="items.length" class="purchase-progress">
           <div>
-            <strong>{{ pending ? `${pending} por comprar` : '¡Compra lista!' }}</strong
+            <strong>{{ pending ? `${pending} por comprar` : 'Compra lista' }}</strong
             ><span>{{ completed }} de {{ items.length }}</span>
           </div>
           <div

@@ -2,7 +2,7 @@
 
 Fecha: 18 de septiembre de 2026.
 
-Se conserva la identidad existente (Fraunces, DM Sans, azul y verde). Se ha revisado el frontend Vue, rutas, estilos, formularios, cliente API y configuración de instalación. Las capturas de los recorridos privados usan **datos ficticios**, servidos por un entorno temporal independiente en el puerto 5174; no se incorpora una vía de acceso de prueba a producción. No se han guardado cambios en datos reales.
+La revisión inicial describía la identidad tipográfica como Fraunces y DM Sans; un pase posterior dejó DM Sans como única fuente de texto. Se mantienen los colores azul y verde. Se ha revisado el frontend Vue, rutas, estilos, formularios, cliente API y configuración de instalación. Las capturas de los recorridos privados usan **datos ficticios**, servidos por un entorno temporal independiente en el puerto 5174; no se incorpora una vía de acceso de prueba a producción. No se han guardado cambios en datos reales.
 
 ## Recorrido y resultados
 

@@ -10,13 +10,13 @@
 
 ## Comparison
 
-Full-view comparison: the implementation preserves the source's central hierarchy (large serif title, compact search/filter toolbar, row-based catalog, green primary action, and centered modal). The existing app's top navigation remains instead of the source's sidebar because this request is scoped to the Platos page; the catalog itself uses the selected visual direction.
+Full-view comparison: the implementation preserves the source's central hierarchy (large title, compact search/filter toolbar, row-based catalog, green primary action, and centered modal). The existing app's top navigation remains instead of the source's sidebar because this request is scoped to the Platos page; the catalog itself uses the selected visual direction.
 
 Focused region comparison: the table header/rows, pagination controls, edit modal tabs, photo/editor split, and action buttons were inspected. The stats modal was also opened and checked as the additional requested interaction state.
 
 Required fidelity surfaces:
 
-- Fonts and typography: Fraunces remains the display face and DM Sans the UI face; title, labels, metadata, and form text preserve the source hierarchy and compact scale.
+- Fonts and typography: DM Sans is used throughout the interface; title, labels, metadata, and form text preserve a clear hierarchy and compact scale.
 - Spacing and layout rhythm: table rows, column widths, modal padding, tabs, and pagination follow the airy editorial rhythm; the table becomes horizontally scrollable below 820px and the modal stacks below 640px.
 - Colors and visual tokens: the existing green/cream/sage tokens are used for primary actions, active tabs, ingredient pills, focus rings, and empty states; no gradients were introduced.
 - Image quality and asset fidelity: user-provided dish photos continue to render as real image assets; existing Menu Diario logo and Phosphor icons remain in use. No CSS/SVG substitutes were introduced.

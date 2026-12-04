@@ -2818,6 +2818,16 @@ function dayAlertId(meal, alert) {
 function dayAlertName(alert) {
   return String(alert.name || '').trim() || 'Nuevo aviso'
 }
+function alertTimeMinutes(alert) {
+  const match = String(alert.time || '').match(/^(\d{1,2}):(\d{2})$/)
+  return match ? Number(match[1]) * 60 + Number(match[2]) : Number.POSITIVE_INFINITY
+}
+function sortedMealAlerts(alerts) {
+  return [...alerts].sort((first, second) => {
+    const activeOrder = Number(Boolean(second.enabled)) - Number(Boolean(first.enabled))
+    return activeOrder || alertTimeMinutes(first) - alertTimeMinutes(second)
+  })
+}
 function toggleDayAlert(meal, alert) {
   const id = dayAlertId(meal, alert)
   expandedDayAlert.value = expandedDayAlert.value === id ? '' : id
@@ -3670,7 +3680,7 @@ onUnmounted(() => {
         </div>
         <div v-else-if="shareError" class="shared-day-card shared-day-error">
           <div class="shared-day-icon"><PhWarningCircle :size="31" weight="regular" /></div>
-          <p class="eyebrow">ENLACE TEMPORAL</p>
+          <p class="eyebrow">Enlace temporal</p>
           <h1>Este menú ya no está disponible</h1>
           <p class="muted">{{ shareError }}</p>
         </div>
@@ -3716,8 +3726,8 @@ onUnmounted(() => {
         <div class="welcome-icon">
           <img :src="publicAsset('icons/menu-diario-144.png')" alt="" aria-hidden="true" />
         </div>
-        <p class="eyebrow">PLANIFICA SIN COMPLICARTE</p>
-        <h1>Un menú claro para cada día.</h1>
+        <p class="eyebrow">Planifica sin complicarte</p>
+        <h1>Un menú claro para cada día</h1>
         <p class="welcome-copy">
           Organiza desayuno, comida y cena en un vistazo. Tus platos quedan guardados y puedes
           moverlos entre días cuando cambien tus planes.
@@ -3732,7 +3742,7 @@ onUnmounted(() => {
         <section v-if="isDishes" class="catalog-page dishes-redesign-page">
           <div class="page-heading catalog-heading dishes-page-heading">
             <div>
-              <p class="eyebrow">CATÁLOGO COMPARTIDO</p>
+              <p class="eyebrow">Catálogo compartido</p>
               <h1>Platos del grupo</h1>
               <p class="muted">Aquí ves los platos de todas las personas del grupo. Puedes añadir platos y editar sus fichas y fotos.</p>
             </div>
@@ -3848,7 +3858,7 @@ onUnmounted(() => {
         <section v-else-if="isIngredients" class="ingredients-page ingredients-redesign-page">
           <div class="page-heading ingredients-heading ingredients-redesign-heading">
             <div>
-              <p class="eyebrow">CATÁLOGO DE COMPRA</p>
+              <p class="eyebrow">Catálogo de compra</p>
               <h1>Ingredientes</h1>
               <p class="muted">Gestiona tus ingredientes una sola vez y reutilízalos en todos tus platos.</p>
             </div>
@@ -3893,7 +3903,7 @@ onUnmounted(() => {
         <section v-else-if="isDishMerge" class="ingredient-merge-page dish-merge-page">
           <div class="page-heading ingredient-merge-page-heading">
             <div>
-              <p class="eyebrow">GESTIÓN DEL CATÁLOGO</p>
+              <p class="eyebrow">Gestión del catálogo</p>
               <h1>Fusionar platos</h1>
               <p class="muted">Selecciona manualmente dos o más platos duplicados y elige cuál conservar. Los menús anteriores, ingredientes, favoritos y estadísticas se trasladarán.</p>
             </div>
@@ -3936,7 +3946,7 @@ onUnmounted(() => {
         <section v-else-if="isIngredientMerge" class="ingredient-merge-page">
           <div class="page-heading ingredient-merge-page-heading">
             <div>
-              <p class="eyebrow">GESTIÓN DEL CATÁLOGO</p>
+              <p class="eyebrow">Gestión del catálogo</p>
               <h1>Fusionar ingredientes</h1>
               <p class="muted">
                 Selecciona manualmente dos o más ingredientes que representen lo mismo y decide
@@ -4044,7 +4054,7 @@ onUnmounted(() => {
         <section v-else-if="isTuppers" class="tuppers-page">
           <div class="page-heading tuppers-heading">
             <div>
-              <p class="eyebrow">ORGANIZA TU NEVERA</p>
+              <p class="eyebrow">Organiza tu nevera</p>
               <h1>Mis tuppers</h1>
               <p class="muted">
                 Lleva el control de tus raciones y descubre de un vistazo qué tienes que consumir
@@ -4244,7 +4254,7 @@ onUnmounted(() => {
                 <div class="shopping-error-heading">
                   <div class="shopping-error-icon"><PhWarningCircle :size="24" /></div>
                   <div>
-                    <p class="eyebrow">AVISO</p>
+                    <p class="eyebrow">Aviso</p>
                     <h2>{{ shoppingErrorModal.title }}</h2>
                   </div>
                 </div>
@@ -4281,7 +4291,7 @@ onUnmounted(() => {
         <section v-else-if="isCalendar" class="calendar-page">
           <div class="page-heading calendar-heading">
             <div>
-              <p class="eyebrow">VISTA MENSUAL</p>
+              <p class="eyebrow">Vista mensual</p>
               <h1>Calendario</h1>
               <p class="muted">
                 Consulta tus comidas de un vistazo y abre cualquier día configurado.
@@ -4354,7 +4364,7 @@ onUnmounted(() => {
         <section v-else-if="isTasks" class="tasks-page">
           <div class="page-heading tasks-heading">
             <div>
-              <p class="eyebrow">ORGANIZA EL DÍA A DÍA</p>
+              <p class="eyebrow">Organiza el día a día</p>
               <h1>Tareas</h1>
               <p class="muted">Crea tareas para ti o para todo el grupo y recibe avisos antes de que llegue el momento.</p>
             </div>
@@ -4445,10 +4455,17 @@ onUnmounted(() => {
               v-for="day in dayEntries"
               :key="`${day.weekStart}-${day.isoDate}`"
               class="day-card"
+              role="group"
+              :aria-label="`Menú del ${formatDay(day.date)}. Pulsa Intro para editar el día.`"
+              :aria-disabled="isOffline"
+              :tabindex="isOffline ? undefined : 0"
               :class="{
                 today: day.isoDate === toIsoDate(new Date()),
                 'drop-target': isDropTargetDay(day.isoDate, day.weekStart),
               }"
+              @click="!isOffline && openEditor(day.isoDate, day.weekStart)"
+              @keydown.enter.self.prevent="!isOffline && openEditor(day.isoDate, day.weekStart)"
+              @keydown.space.self.prevent="!isOffline && openEditor(day.isoDate, day.weekStart)"
               @dragenter.prevent="dragOverDay(day.isoDate, day.weekStart)"
               @dragover.prevent="dragOverDay(day.isoDate, day.weekStart)"
               @drop="dropDish(day.isoDate, dishDragSource?.meal || enabledMeals[0], day.weekStart)"
@@ -4537,6 +4554,7 @@ onUnmounted(() => {
                           startDishDrag($event, day.isoDate, meal, dish, day.weekStart)
                         "
                         @dragend="clearDishDrag"
+                        @click.stop
                         @dblclick.stop="openPlannerDish(dish)"
                         @touchend.stop="handlePlannerDishTouch(dish)"
                         @keydown.enter.stop="openPlannerDish(dish)"
@@ -4569,9 +4587,6 @@ onUnmounted(() => {
                   </div>
                 </div>
               </div>
-              <button class="edit-day" :aria-label="`Editar menú del ${formatDay(day.date)}`" @click="openEditor(day.isoDate, day.weekStart)" :disabled="isOffline">
-                Editar día <PhArrowRight :size="17" weight="regular" />
-              </button>
             </article>
             <div class="infinite-status" aria-live="polite">
               <div v-if="loadingMore" class="spinner"></div>
@@ -4598,7 +4613,7 @@ onUnmounted(() => {
     <dialog v-if="taskEditorOpen" v-modal="closeTaskEditor" class="modal-backdrop" @click.self="closeTaskEditor">
       <form class="modal-card task-editor-card" @submit.prevent="saveTask()">
         <div class="modal-header">
-          <div><p class="eyebrow">GESTIÓN DEL GRUPO</p><h2>{{ taskDraft.id ? 'Editar tarea' : 'Nueva tarea' }}</h2></div>
+          <div><p class="eyebrow">Gestión del grupo</p><h2>{{ taskDraft.id ? 'Editar tarea' : 'Nueva tarea' }}</h2></div>
           <button type="button" class="icon-button" aria-label="Cerrar editor" :disabled="taskSaving" @click="closeTaskEditor"><PhX :size="22" /></button>
         </div>
         <div class="task-editor-scroll">
@@ -4612,7 +4627,7 @@ onUnmounted(() => {
           </div>
           <label class="task-all-members-check"><input v-model="taskDraft.assigned_all" type="checkbox" /> <span><strong>Asignar a todo el grupo</strong><small>Los avisos se enviarán a todos los miembros.</small></span></label>
           <section class="task-reminders-editor">
-            <div class="task-reminders-heading"><div><span class="field-kicker">AVISOS</span><h3>¿Cuándo avisar?</h3></div><button type="button" class="secondary-button" @click="addTaskReminder('before')"><PhPlus :size="16" /> Añadir aviso</button></div>
+            <div class="task-reminders-heading"><div><span class="field-kicker">Avisos</span><h3>¿Cuándo avisar?</h3></div><button type="button" class="secondary-button" @click="addTaskReminder('before')"><PhPlus :size="16" /> Añadir aviso</button></div>
             <p v-if="!taskDraft.reminders.length" class="field-help">Puedes añadir un aviso diario, uno o varios días antes o justo al llegar la fecha de fin.</p>
             <div v-for="(reminder, index) in taskDraft.reminders" :key="index" class="task-reminder-editor-row">
               <label class="field-label"><span>Tipo</span><select v-model="reminder.type"><option value="daily">Diario</option><option value="before">Antes de la fecha</option><option value="at_due" :disabled="!taskDraft.due_at">A la fecha y hora de fin</option></select></label>
@@ -4631,7 +4646,7 @@ onUnmounted(() => {
       <form class="modal-card dish-editor-card" @submit.prevent="saveDishDetails">
         <div class="modal-header dish-editor-header">
           <div>
-            <p class="eyebrow">FICHA DEL PLATO</p>
+            <p class="eyebrow">Ficha del plato</p>
             <h2>Editar plato</h2>
           </div>
           <button type="button" class="icon-button" aria-label="Cerrar editor" :disabled="dishDetailSaving" @click="closeDishEditor"><PhX :size="22" /></button>
@@ -4646,7 +4661,7 @@ onUnmounted(() => {
         <div id="dish-editor-panel" class="dish-editor-scroll" role="tabpanel" :aria-labelledby="`dish-tab-${dishEditorTab}`" tabindex="0">
           <div v-if="dishEditorTab === 'photo'" class="dish-editor-photo-layout">
             <div class="dish-editor-photo-column">
-              <span class="field-kicker">FOTO DEL PLATO</span>
+              <span class="field-kicker">Foto del plato</span>
               <div class="dish-editor-photo-shell" :class="{ uploading: Boolean(photoUploadingDish) }" :aria-busy="photoUploadingDish ? 'true' : 'false'">
                 <a v-if="dishEditorDish?.photo_url" class="dish-editor-photo" :href="dishEditorDish.photo_url" target="_blank" rel="noreferrer"><img :src="dishEditorDish.photo_url" :alt="`Foto de ${dishEditorDish.name}`" /></a>
                 <div v-else class="dish-editor-photo dish-editor-photo-empty"><PhForkKnife :size="38" /></div>
@@ -4676,7 +4691,7 @@ onUnmounted(() => {
             <section v-else-if="dishStatsData" class="dish-rating-card" aria-labelledby="dish-editor-rating-title">
               <div class="dish-rating-heading">
                 <div>
-                  <p class="field-kicker">VALORACIONES</p>
+                  <p class="field-kicker">Valoraciones</p>
                   <h3 id="dish-editor-rating-title">¿Qué te parece este plato?</h3>
                   <p>Tu valoración se comparte con los miembros de tu grupo.</p>
                 </div>
@@ -4696,7 +4711,7 @@ onUnmounted(() => {
             </section>
           </div>
           <div v-else-if="dishEditorTab === 'ingredients' && dishDetailDraft.type !== 'purchased'" class="dish-editor-tab-content">
-            <div class="dish-tab-intro"><div><span class="field-kicker">INGREDIENTES</span><h3>Lo que necesitas para prepararlo</h3></div><button type="button" class="secondary-button" @click="generateDishIngredients" :disabled="isOffline"><PhSparkle :size="17" weight="fill" /> Generar con IA</button></div>
+            <div class="dish-tab-intro"><div><span class="field-kicker">Ingredientes</span><h3>Lo que necesitas para prepararlo</h3></div><button type="button" class="secondary-button" @click="generateDishIngredients" :disabled="isOffline"><PhSparkle :size="17" weight="fill" /> Generar con IA</button></div>
             <p class="muted">Añádelos uno a uno; se reutilizarán en tu lista de la compra.</p>
             <div class="dish-ingredients-list">
               <div v-for="(_, index) in dishIngredientsDraft" :key="index" class="ingredient-row">
@@ -4724,7 +4739,7 @@ onUnmounted(() => {
     <dialog v-if="dishStatsOpen" v-modal="closeDishStats" class="modal-backdrop dish-modal-backdrop" @click.self="closeDishStats">
       <section class="modal-card dish-stats-card">
         <div class="modal-header dish-stats-header">
-          <div><p class="eyebrow">ANÁLISIS DEL PLATO</p><h2>{{ dishStatsDish?.name }}</h2></div>
+          <div><p class="eyebrow">Análisis del plato</p><h2>{{ dishStatsDish?.name }}</h2></div>
           <button type="button" class="icon-button" aria-label="Cerrar estadísticas" @click="closeDishStats"><PhX :size="22" /></button>
         </div>
         <div v-if="dishStatsData" class="dish-stats-scroll">
@@ -4743,7 +4758,7 @@ onUnmounted(() => {
       <section class="modal-card dish-recipe-card">
         <div class="modal-header dish-recipe-header">
           <div>
-            <p class="eyebrow">RECETA DEL PLATO</p>
+            <p class="eyebrow">Receta del plato</p>
             <h2>{{ dishRecipeDish?.name }}</h2>
           </div>
           <button type="button" class="icon-button" aria-label="Cerrar receta" @click="closeDishRecipe"><PhX :size="22" /></button>
@@ -4759,7 +4774,7 @@ onUnmounted(() => {
     <dialog v-if="ingredientEditorOpen" v-modal="closeIngredientEditor" class="modal-backdrop dish-modal-backdrop" @click.self="closeIngredientEditor">
       <form class="modal-card ingredient-editor-card" @submit.prevent="saveIngredientDetails">
         <div class="modal-header ingredient-editor-header">
-          <div><p class="eyebrow">FICHA DEL INGREDIENTE</p><h2>Editar ingrediente</h2></div>
+          <div><p class="eyebrow">Ficha del ingrediente</p><h2>Editar ingrediente</h2></div>
           <button type="button" class="icon-button" aria-label="Cerrar editor de ingrediente" :disabled="ingredientEditorSaving" @click="closeIngredientEditor"><PhX :size="22" /></button>
         </div>
         <div class="ingredient-editor-content">
@@ -4775,7 +4790,7 @@ onUnmounted(() => {
     <dialog v-if="ingredientStatsOpen" v-modal="closeIngredientStats" class="modal-backdrop dish-modal-backdrop" @click.self="closeIngredientStats">
       <section class="modal-card ingredient-stats-card">
         <div class="modal-header ingredient-stats-header">
-          <div><p class="eyebrow">ANÁLISIS DEL INGREDIENTE</p><h2>{{ ingredientStatsIngredient?.name }}</h2></div>
+          <div><p class="eyebrow">Análisis del ingrediente</p><h2>{{ ingredientStatsIngredient?.name }}</h2></div>
           <button type="button" class="icon-button" aria-label="Cerrar estadísticas del ingrediente" @click="closeIngredientStats"><PhX :size="22" /></button>
         </div>
         <div v-if="ingredientStatsData" class="ingredient-stats-scroll">
@@ -4796,7 +4811,7 @@ onUnmounted(() => {
       <form class="modal-card dish-ingredients-editor-card" @submit.prevent="saveDishIngredients">
         <div class="modal-header">
           <div>
-            <p class="eyebrow">INGREDIENTES DEL PLATO</p>
+            <p class="eyebrow">Ingredientes del plato</p>
             <h2>{{ dishIngredientsDish?.name }}</h2>
           </div>
           <button
@@ -4869,7 +4884,7 @@ onUnmounted(() => {
       <form class="modal-card tupper-editor-card" @submit.prevent="saveTupper">
         <div class="modal-header">
           <div>
-            <p class="eyebrow">{{ tupperDraft.id ? 'EDITAR TUPPER' : 'NUEVO TUPPER' }}</p>
+            <p class="eyebrow">{{ tupperDraft.id ? 'Editar tupper' : 'Nuevo tupper' }}</p>
             <h2>{{ tupperDraft.id ? 'Actualiza sus datos' : 'Añade algo a la nevera' }}</h2>
           </div>
           <button type="button" class="icon-button" aria-label="Cerrar" @click="closeTupperEditor">
@@ -4900,22 +4915,23 @@ onUnmounted(() => {
       v-if="editorOpen"
       v-modal="closeEditor"
       class="modal-backdrop day-editor-backdrop"
-      aria-describedby="day-editor-help"
       @click.self="closeEditor"
     >
       <div ref="dayEditorCard" class="modal-card day-editor-card">
         <div class="modal-header">
           <div>
-            <p class="eyebrow">EDITAR DÍA</p>
             <h2 tabindex="-1" autofocus>{{ draftTitle }}</h2>
-            <p id="day-editor-help" class="day-editor-help">
-              Configura las comidas y sus avisos. Guarda el día para aplicar los cambios.
-            </p>
           </div>
           <div class="modal-header-actions">
-            <button type="button" class="roulette-trigger" @click="openRoulette">
-              <PhDiceFive :size="18" weight="duotone" /> Ruleta</button
-            ><button
+            <button
+              type="button"
+              class="roulette-trigger"
+              aria-label="Abrir ruleta"
+              @click="openRoulette"
+            >
+              <PhDiceFive :size="18" weight="duotone" /><span class="roulette-label">Ruleta</span>
+            </button>
+            <button
               type="button"
               class="icon-button"
               aria-label="Cerrar editor"
@@ -4935,7 +4951,7 @@ onUnmounted(() => {
           >
             <div class="editor-section-heading">
               <div>
-                <span class="editor-section-kicker">CONTEXTO</span>
+                <span class="editor-section-kicker">Contexto</span>
                 <strong id="day-conditions-title">Condiciones del día</strong>
               </div>
               <span class="editor-section-count">{{ draftDay.option_ids.length }} seleccionadas</span>
@@ -5050,7 +5066,7 @@ onUnmounted(() => {
                 </p>
                 <div class="meal-alert-list">
                   <div
-                    v-for="alert in draftDay.meals[meal].alerts"
+                    v-for="alert in sortedMealAlerts(draftDay.meals[meal].alerts)"
                     :key="alert.type === 'global' ? `global-${alert.alert_id}` : alert.id"
                     class="meal-alert-row"
                     :class="{ 'day-alert-expanded': expandedDayAlert === dayAlertId(meal, alert) }"
@@ -5080,6 +5096,7 @@ onUnmounted(() => {
                         </button>
                       </h3>
                       <label class="day-alert-enabled">
+                        <span>Activo</span>
                         <input
                           v-model="alert.enabled"
                           type="checkbox"
@@ -5087,7 +5104,6 @@ onUnmounted(() => {
                           :disabled="saving || Boolean(sendingAlertKey)"
                           @change="alert.type === 'global' ? setGlobalAlertEnabled(alert) : null"
                         />
-                        <span>{{ alert.enabled ? 'Activo' : 'Inactivo' }}</span>
                       </label>
                     </div>
                     <div
@@ -5294,7 +5310,7 @@ onUnmounted(() => {
       <div class="modal-card roulette-card">
         <div class="modal-header">
           <div>
-            <p class="eyebrow">UN POCO DE AZAR</p>
+            <p class="eyebrow">Un poco de azar</p>
             <h2>Ruleta</h2>
           </div>
           <button class="icon-button" aria-label="Cerrar ruleta" @click="closeRoulette">
@@ -5387,7 +5403,7 @@ onUnmounted(() => {
     <section v-if="user && isSettings" class="settings-page">
       <div class="page-heading settings-page-heading">
         <div>
-          <p class="eyebrow">PERSONALIZA TU PLAN</p>
+          <p class="eyebrow">Personaliza tu plan</p>
           <h1>Ajustes</h1>
           <p class="muted">
             Configura las comidas visibles, la colaboración y las condiciones de tus días.
@@ -5434,7 +5450,7 @@ onUnmounted(() => {
           <section class="calendar-export-settings settings-section-card">
             <div class="section-heading">
               <div>
-                <p class="eyebrow">CALENDARIO</p>
+                <p class="eyebrow">Calendario</p>
                 <h3>Horarios de tus comidas</h3>
               </div>
               <PhCalendarCheck :size="23" weight="duotone" aria-hidden="true" />
@@ -5483,7 +5499,7 @@ onUnmounted(() => {
         <section v-if="activeSettingsTab === 'shortcuts'" class="settings-tab-panel shortcut-settings">
           <div class="section-heading">
             <div>
-              <p class="eyebrow">INTEGRACIONES</p>
+              <p class="eyebrow">Integraciones</p>
               <h3>Usar Menu Diario con Atajos</h3>
             </div>
             <PhKey :size="23" weight="duotone" aria-hidden="true" />
@@ -5501,7 +5517,7 @@ onUnmounted(() => {
 
           <section class="shortcut-key-card">
             <div>
-              <p class="field-kicker">CLAVE API PERSONAL</p>
+              <p class="field-kicker">Clave API personal</p>
               <h4>{{ shortcutApiKey ? 'Tu clave nueva' : 'Genera una clave para Atajos' }}</h4>
               <p class="muted">
                 La clave solo se muestra al crearla. Si ya tenías una y no la guardaste, crea otra;
@@ -5550,7 +5566,7 @@ onUnmounted(() => {
             <p class="field-help">Header requerido: <code>X-API-Key: TU_CLAVE</code>. También envía <code>Accept: application/json</code>. Puedes cambiar <code>dias=7</code> (de 1 a 31) y añadir <code>&amp;desde=AAAA-MM-DD</code> para indicar la fecha inicial.</p>
             <button type="button" class="secondary-button" @click="copyShortcutText(shortcutDaysUrl, 'URL de consulta copiada.')">Copiar URL</button>
             <div class="shortcut-request-example">
-              <span class="field-kicker">RESPUESTA 200 · JSON</span>
+              <span class="field-kicker">Respuesta 200 · JSON</span>
               <pre><code>{
   "ok": true,
   "data": {
@@ -5569,7 +5585,7 @@ onUnmounted(() => {
             <label class="field-label"><span>URL</span><input :value="shortcutAddDishUrl" readonly /></label>
             <p class="field-help">Headers: <code>X-API-Key: TU_CLAVE</code> y <code>Content-Type: application/json</code>. La comida es opcional; por defecto es <code>comida</code>.</p>
             <div class="shortcut-request-example">
-              <span class="field-kicker">CUERPO JSON</span>
+              <span class="field-kicker">Cuerpo JSON</span>
               <pre><code>{
   "fecha": "2026-10-12",
   "plato": "Lentejas",
@@ -5579,7 +5595,7 @@ onUnmounted(() => {
             <p class="field-help">La fecha debe tener formato <code>AAAA-MM-DD</code>. Valores admitidos: <code>desayuno</code>, <code>comida</code> o <code>cena</code>.</p>
             <button type="button" class="secondary-button" @click="copyShortcutText(shortcutAddDishExample, 'Ejemplo JSON copiado.')">Copiar ejemplo JSON</button>
             <div class="shortcut-request-example">
-              <span class="field-kicker">RESPUESTA 200 · JSON</span>
+              <span class="field-kicker">Respuesta 200 · JSON</span>
               <pre><code>{
   "ok": true,
   "data": {
@@ -5599,7 +5615,7 @@ onUnmounted(() => {
             <p><code>INVALID_DISH</code> (400): falta la fecha o el nombre del plato.</p>
             <p><code>INVALID_MEAL</code> (400): la comida no es desayuno, comida o cena.</p>
             <div class="shortcut-request-example">
-              <span class="field-kicker">FORMATO DE ERROR</span>
+              <span class="field-kicker">Formato de error</span>
               <pre><code>{ "ok": false, "code": "INVALID_MEAL", "message": "La comida debe ser desayuno, comida o cena.", "status": 400 }</code></pre>
             </div>
             <p class="shortcut-response-help">Para conectar Atajos, usa «Obtener contenido de URL». La clave se envía en un header, nunca en la URL. Al crear una clave nueva, la anterior queda invalidada.</p>
@@ -5617,7 +5633,7 @@ onUnmounted(() => {
         >
           <div class="section-heading">
             <div>
-              <p class="eyebrow">AVISOS</p>
+              <p class="eyebrow">Avisos</p>
               <h3>Avisos globales</h3>
             </div>
             <button class="text-button" @click="openNewAlert" :disabled="isOffline">Nuevo</button>
@@ -5751,7 +5767,7 @@ onUnmounted(() => {
         <section v-if="activeSettingsTab === 'group' && group" class="group-settings">
           <div class="section-heading">
             <div>
-              <p class="eyebrow">GRUPO</p>
+              <p class="eyebrow">Grupo</p>
               <h3>{{ group.name }}</h3>
             </div>
             <span v-if="isGroupOwner" class="owner-pill">Propietario</span>
@@ -5759,7 +5775,7 @@ onUnmounted(() => {
           <p class="muted">Comparte este código para planificar juntos.</p>
           <form v-if="group" class="group-supermarket-card" @submit.prevent="saveGroupSupermarket">
             <div class="group-supermarket-copy">
-              <p class="eyebrow">COMPRA</p>
+              <p class="eyebrow">Compra</p>
               <h4>Supermercado por defecto</h4>
               <span>{{ isGroupOwner ? 'Los ingredientes usarán este supermercado salvo que les asignes otro.' : 'Los ingredientes del grupo parten de este supermercado.' }}</span>
             </div>
@@ -5806,7 +5822,7 @@ onUnmounted(() => {
           <section class="notification-settings settings-section-card">
             <div class="section-heading">
               <div>
-                <p class="eyebrow">NOTIFICACIONES</p>
+                <p class="eyebrow">Notificaciones</p>
                 <h3>Avisos que quieres recibir</h3>
               </div>
             </div>
@@ -5840,7 +5856,7 @@ onUnmounted(() => {
           <section v-if="isGroupOwner" class="daily-option-manager settings-section-card">
             <div class="section-heading">
               <div>
-                <p class="eyebrow">OPCIONES DIARIAS</p>
+                <p class="eyebrow">Opciones diarias</p>
                 <h3>Condiciones del día</h3>
               </div>
               <button class="text-button" @click="resetOptionDraft">Nueva</button>
@@ -5948,7 +5964,7 @@ onUnmounted(() => {
         <div class="telegram-card-heading">
           <div class="telegram-logo"><PhTelegramLogo :size="28" weight="duotone" /></div>
           <div>
-            <p class="eyebrow">AVISOS EXTERNOS</p>
+            <p class="eyebrow">Avisos externos</p>
             <h2>Conecta Telegram</h2>
           </div>
         </div>
@@ -6022,7 +6038,7 @@ onUnmounted(() => {
           <div class="error-modal-heading">
             <div class="error-modal-icon"><PhWarningCircle :size="24" /></div>
             <div>
-              <p class="eyebrow">ERROR</p>
+              <p class="eyebrow">Error</p>
               <h2>No se ha podido completar la acción</h2>
             </div>
           </div>
@@ -6051,7 +6067,7 @@ onUnmounted(() => {
       <div class="modal-card calendar-detail-card">
         <div class="modal-header">
           <div>
-            <p class="eyebrow">CONFIGURACIÓN DEL DÍA</p>
+            <p class="eyebrow">Configuración del día</p>
             <h2>{{ calendarSelectedDay ? calendarDateLabel(calendarSelectedDay.date) : '' }}</h2>
           </div>
           <button

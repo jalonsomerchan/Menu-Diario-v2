@@ -293,6 +293,143 @@ main:has(.dishes-redesign-page, .ingredients-redesign-page) {
   }
 }
 
+/* Composition and detail pass: use the desktop canvas and a shared corner scale. */
+:root {
+  --radius-control: 10px;
+  --radius-card: 16px;
+  --radius-panel: 20px;
+}
+
+main { width: min(100%, 1240px); }
+.week-grid { grid-template-columns: minmax(0, 1fr); }
+
+.welcome-card,
+.day-card,
+.dish-library-card,
+.task-card,
+.tupper-card,
+.purchase-range,
+.purchase-list,
+.settings-tab-panel,
+.settings-section-card {
+  border-radius: var(--radius-card);
+}
+
+.modal-backdrop .modal-card { border-radius: var(--radius-panel); }
+
+.primary-button,
+.secondary-button,
+.settings-button,
+.google-button,
+.menu-trigger,
+.navigation-panel button,
+.settings-tab,
+.day-editor-card .roulette-trigger,
+.modal-footer button:not(.icon-button) {
+  border-radius: var(--radius-control);
+}
+
+@media (max-width: 640px) {
+  .modal-backdrop:not(.day-editor-backdrop) .modal-card {
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  }
+}
+
+/* Copy and type pass: sentence case and a compact, repeatable hierarchy. */
+h1 {
+  font-size: clamp(32px, 3.2vw, 40px);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  font-size: clamp(22px, 2.2vw, 28px);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+h3 {
+  line-height: 1.25;
+}
+
+.welcome-card h1 {
+  font-size: clamp(36px, 4.4vw, 52px);
+  line-height: 1.08;
+}
+
+.dishes-page-heading h1,
+.purchase-workspace .purchase-heading h1 {
+  font-size: clamp(32px, 3.2vw, 40px);
+  line-height: 1.12;
+}
+
+.shared-day-heading h1 {
+  font-size: clamp(32px, 4vw, 48px);
+  line-height: 1.12;
+}
+
+.day-editor-card .modal-header h2 {
+  font-size: clamp(24px, 3vw, 32px);
+  line-height: 1.2;
+}
+
+.purchase-workspace .purchase-section-title h2 {
+  font-size: clamp(22px, 2.2vw, 28px);
+  line-height: 1.2;
+}
+
+.task-card h2,
+.tupper-card h2 {
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.eyebrow,
+.purchase-step,
+.task-importance,
+.field-kicker,
+.stats-category,
+.editor-section-kicker,
+.meal-name,
+.shared-meal strong,
+.shopping-group h3,
+.roulette-result span {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.shortcut-method-badge {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.navigation-panel button,
+.menu-trigger,
+.settings-tab {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.primary-button,
+.secondary-button,
+.settings-button,
+.google-button {
+  font-weight: 600;
+}
+
+.day-number,
+.calendar-number,
+.purchase-summary strong,
+.task-filters button span {
+  font-variant-numeric: tabular-nums;
+}
+
 @supports (-webkit-touch-callout: none) {
   .modal-backdrop {
     min-height: -webkit-fill-available;
@@ -366,7 +503,7 @@ main:has(.dishes-redesign-page, .ingredients-redesign-page) {
 .day-editor-card .meal-alert-meta { flex-wrap: wrap; }
 .day-editor-card .reminder-check { min-width: 0; }
 .day-editor-card .reminder-check strong { overflow-wrap: anywhere; }
-.day-editor-card button:not(:disabled):active { transform: scale(0.97); }
+.day-editor-card button:not(:disabled):active { transform: scale(0.985); }
 
 @media (max-width: 760px) {
   .day-editor-card .editor-scroll { grid-template-columns: minmax(0, 1fr); }
@@ -444,4 +581,116 @@ main:has(.shopping-page) { width: min(100%, 1240px); }
 @media (min-width: 641px) and (max-width: 1050px) {
   .dishes-page-heading { flex-direction: column; align-items: flex-start; }
   .dishes-heading-actions { flex-wrap: wrap; }
+}
+
+/* Spacing pass: shared 4px rhythm across the app, without changing its palette. */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+}
+
+.topbar {
+  height: auto;
+  min-height: 64px;
+  padding: 8px clamp(16px, 4vw, 32px);
+}
+
+main#main-content:not(.settings-main) {
+  padding: var(--space-8) var(--space-6) var(--space-12);
+}
+
+.settings-page { padding-top: var(--space-8); }
+.dishes-redesign-page, .ingredients-redesign-page { padding-top: var(--space-8); }
+
+.page-heading {
+  gap: var(--space-6);
+  margin-bottom: var(--space-6);
+}
+
+.week-toolbar {
+  gap: var(--space-4);
+  margin-block: var(--space-2) var(--space-3);
+}
+
+.week-grid { gap: var(--space-3); }
+
+.day-card { padding: var(--space-5); }
+.day-header { gap: var(--space-4); padding-bottom: var(--space-3); }
+.day-options { gap: var(--space-2); margin-top: var(--space-3); }
+.day-note { gap: var(--space-3); margin-top: var(--space-3); padding: var(--space-3); }
+.meal-list { margin-top: var(--space-2); }
+.meal-card { gap: var(--space-3); padding-block: var(--space-3); }
+
+.catalog-toolbar,
+.ingredients-toolbar,
+.dishes-toolbar { gap: var(--space-3); }
+
+.dish-catalog-grid { gap: var(--space-3); }
+.dish-library-card { gap: var(--space-3); padding: var(--space-4); }
+.dish-create-form { gap: var(--space-3); margin-block: var(--space-4); padding: var(--space-3) var(--space-4); }
+
+.settings-tabs { gap: var(--space-2); margin-bottom: var(--space-6); padding: var(--space-2); }
+.settings-tab { padding: var(--space-3); }
+.settings-tab-panel, .settings-section-card { padding: var(--space-6); }
+.calendar-export-settings { margin-top: var(--space-4); }
+
+.navigation-panel { gap: var(--space-1); padding: var(--space-2); }
+.navigation-panel button { gap: var(--space-2); padding-inline: var(--space-3); }
+
+.modal-backdrop:not(.day-editor-backdrop) { padding: var(--space-4); }
+.modal-backdrop .modal-card:not(.day-editor-card) { padding: var(--space-6); }
+.modal-header, .modal-footer { gap: var(--space-4); }
+.modal-header { padding-bottom: var(--space-4); }
+.modal-footer { padding-top: var(--space-4); }
+.modal-card .field-label { gap: var(--space-2); }
+
+.tasks-grid { gap: var(--space-4); }
+.task-card { padding: var(--space-5); }
+.task-card h2 { margin: var(--space-4) 0 var(--space-2); }
+
+.purchase-workspace .purchase-heading { gap: var(--space-6); margin-bottom: var(--space-6); }
+.purchase-workspace .purchase-range { gap: var(--space-4); padding: var(--space-5); }
+.purchase-workspace .purchase-summary { gap: var(--space-3) var(--space-6); margin-block: var(--space-6); }
+.purchase-workspace .purchase-columns { gap: var(--space-6); }
+.purchase-workspace .purchase-section-title { gap: var(--space-4); margin-bottom: var(--space-5); }
+.purchase-workspace .purchase-days { gap: var(--space-6); }
+.purchase-workspace .purchase-day-heading { gap: var(--space-2); margin-bottom: var(--space-2); }
+.purchase-workspace .purchase-dish { gap: var(--space-3); margin-top: var(--space-2); padding: var(--space-4); }
+.purchase-workspace .purchase-list { padding: var(--space-6); }
+
+.day-editor-card .modal-header,
+.day-editor-card .modal-footer { padding: var(--space-4) var(--space-6); }
+.day-editor-card .editor-scroll { gap: var(--space-4); padding: var(--space-4) var(--space-6); }
+
+@media (max-width: 640px) {
+  .topbar {
+    min-height: calc(64px + env(safe-area-inset-top));
+    padding: calc(8px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
+  }
+
+  main#main-content:not(.settings-main) {
+    padding: var(--space-6) var(--space-4) max(var(--space-8), calc(var(--space-8) + env(safe-area-inset-bottom)));
+  }
+
+  .page-heading { gap: var(--space-4); margin-bottom: var(--space-5); }
+  .day-card { padding: var(--space-4); }
+  .settings-tab-panel, .settings-section-card { padding: var(--space-4); }
+  .modal-backdrop:not(.day-editor-backdrop) { padding: var(--space-2); }
+  .modal-backdrop .modal-card:not(.day-editor-card) { padding: var(--space-4); }
+  .purchase-workspace .purchase-columns { gap: var(--space-6); }
+  .purchase-workspace .purchase-list { padding: var(--space-4); }
+
+  .day-editor-card .modal-header,
+  .day-editor-card .modal-footer {
+    padding-inline: max(var(--space-4), env(safe-area-inset-left)) max(var(--space-4), env(safe-area-inset-right));
+  }
+  .day-editor-card .editor-scroll {
+    padding-inline: max(var(--space-4), env(safe-area-inset-left)) max(var(--space-4), env(safe-area-inset-right));
+  }
 }

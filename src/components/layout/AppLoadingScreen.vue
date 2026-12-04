@@ -21,7 +21,6 @@ defineProps({
           alt=""
           aria-hidden="true"
         />
-        <span class="app-loading-pulse" aria-hidden="true"></span>
       </div>
       <div class="loading-copy">
         <strong>Menu Diario</strong><span>Preparando tu planificador…</span>

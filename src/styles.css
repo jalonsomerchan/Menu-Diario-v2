@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
 :root {
   font-family: 'DM Sans', sans-serif;
   color: #1c2925;
@@ -101,7 +101,7 @@ main {
 }
 h1,
 h2 {
-  font-family: Fraunces, serif;
+  font-family: 'DM Sans', sans-serif;
   letter-spacing: -0.04em;
   margin: 0;
 }
@@ -240,7 +240,7 @@ h2 {
 }
 .day-number {
   color: var(--green);
-  font-family: Fraunces, serif;
+  font-family: 'DM Sans', sans-serif;
   font-size: 1.5rem;
 }
 .day-header strong,
@@ -276,7 +276,7 @@ h2 {
   border: 1px solid transparent;
   border-radius: 13px;
   background: #f7f9f6;
-  transition: 0.2s;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease-out;
 }
 .meal-card:hover {
   border-color: #bdd8c4;
@@ -348,20 +348,6 @@ h2 {
 .empty-meal span {
   color: var(--green);
   font-size: 1.2rem;
-}
-.edit-day {
-  width: 100%;
-  padding: 0.4rem 0;
-  border: 0;
-  color: var(--green);
-  background: transparent;
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-align: left;
-}
-.edit-day span {
-  float: right;
-  font-size: 1rem;
 }
 .infinite-status {
   display: flex;
@@ -740,9 +726,6 @@ textarea:focus {
   .meal-list {
     padding: 0.8rem 0;
   }
-  .edit-day {
-    padding-top: 0;
-  }
   .modal-backdrop {
     padding: 0;
   }
@@ -907,7 +890,7 @@ textarea:focus {
   color: var(--ink);
   background: #fbfcfa;
   text-align: left;
-  transition: 0.2s;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease-out;
 }
 .shopping-day-option:hover {
   border-color: #b7d5bd;
@@ -965,7 +948,7 @@ textarea:focus {
   border: 1px solid var(--line);
   border-radius: 14px;
   text-align: left;
-  transition: 0.2s;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease-out;
 }
 .shopping-meal-option:hover {
   border-color: #b7d5bd;
@@ -1162,13 +1145,6 @@ textarea:focus {
   border-radius: 22px;
   color: #9b741b;
   background: #fff9e5;
-  animation: shopping-pulse 1.4s ease-in-out infinite;
-}
-@keyframes shopping-pulse {
-  50% {
-    transform: scale(1.06) rotate(4deg);
-    box-shadow: 0 8px 24px #f5c95e44;
-  }
 }
 .shopping-result-empty {
   display: grid;
@@ -1189,7 +1165,7 @@ textarea:focus {
 }
 .shopping-result-empty h3 {
   margin: 0;
-  font-family: Fraunces, serif;
+  font-family: 'DM Sans', sans-serif;
   font-size: 1.45rem;
   letter-spacing: -0.03em;
 }
@@ -1969,7 +1945,7 @@ textarea:focus {
 }
 .roulette-result strong {
   color: #1769e8;
-  font-family: Fraunces, Georgia, serif;
+  font-family: 'DM Sans', sans-serif;
   font-size: 1.55rem;
   letter-spacing: -0.03em;
 }
@@ -2096,10 +2072,6 @@ textarea:focus {
   border: 2px solid #fff2bd;
   border-radius: 50%;
   box-shadow: 0 0 9px #ffe89a;
-  animation: slot-blink 1.2s ease-in-out infinite alternate;
-}
-.slot-light:last-child {
-  animation-delay: 0.6s;
 }
 .slot-reels {
   position: relative;
@@ -2152,7 +2124,7 @@ textarea:focus {
   padding: 0 0.35rem;
   overflow: hidden;
   color: #153c7e;
-  font-family: Fraunces, Georgia, serif;
+  font-family: 'DM Sans', sans-serif;
   font-size: clamp(0.9rem, 2.8vw, 1.2rem);
   font-weight: 700;
   line-height: 1.08;
@@ -2164,19 +2136,6 @@ textarea:focus {
   color: #f7bd4f;
   font-size: 1.2rem;
   letter-spacing: 0.25em;
-}
-.slot-machine.spinning .slot-light {
-  animation-duration: 0.35s;
-}
-@keyframes slot-blink {
-  from {
-    opacity: 0.5;
-    transform: scale(0.85);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1.1);
-  }
 }
 @media (max-width: 520px) {
   .slot-machine {
@@ -2219,7 +2178,7 @@ button:disabled {
   opacity: 0.6;
 }
 button:active {
-  transform: scale(0.97);
+  transform: scale(0.985);
 }
 .material-symbols-rounded {
   font-family: 'Material Symbols Rounded';
@@ -2320,7 +2279,7 @@ main {
 }
 h1,
 h2 {
-  font-family: Fraunces, Georgia, serif;
+  font-family: 'DM Sans', sans-serif;
   letter-spacing: -0.04em;
 }
 h1 {
@@ -2426,7 +2385,7 @@ h2 {
 }
 .week-label strong {
   color: var(--ink);
-  font-family: Fraunces, Georgia, serif;
+  font-family: 'DM Sans', sans-serif;
   font-size: clamp(1.2rem, 5vw, 1.65rem);
   letter-spacing: -0.035em;
 }
@@ -2566,6 +2525,11 @@ h2 {
   border: 1px solid var(--line);
   border-radius: 22px;
   box-shadow: 0 9px 25px rgba(32, 67, 110, 0.035);
+}
+.day-card:not(.skeleton-day-card) { cursor: pointer; }
+.day-card:focus-visible {
+  outline: 3px solid rgba(23, 105, 232, 0.5);
+  outline-offset: 3px;
 }
 .day-card.today {
   background: #f0f7ff;
@@ -2776,24 +2740,6 @@ h2 {
 }
 .empty-meal .material-symbols-rounded {
   font-size: 1.05rem;
-}
-.edit-day {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  width: 100%;
-  margin-top: 0.75rem;
-  padding: 0.65rem 0 0;
-  color: var(--blue);
-  border: 0;
-  border-top: 1px solid #dfe8f2;
-  background: transparent;
-  font-size: 0.8rem;
-  font-weight: 700;
-  text-align: left;
-}
-.edit-day span {
-  margin-left: auto;
 }
 .modal-backdrop {
   position: fixed;
@@ -4820,9 +4766,6 @@ textarea:focus,
   }
 }
 
-.edit-day svg {
-  margin-left: auto;
-}
 .meal-more-options summary::before {
   content: none !important;
 }
@@ -5081,7 +5024,7 @@ textarea:focus,
   box-shadow: 0 0 0 2px rgba(23, 105, 232, 0.12);
 }
 .icon-choice:active {
-  transform: scale(0.94);
+  transform: scale(0.985);
 }
 .option-form-row {
   display: grid;
@@ -5230,7 +5173,7 @@ textarea:focus,
 .telegram-card-heading h2 {
   margin-top: 0.15rem;
   color: var(--ink);
-  font-family: Fraunces, Georgia, serif;
+  font-family: 'DM Sans', sans-serif;
   font-size: 1.65rem;
   letter-spacing: -0.035em;
 }
@@ -5945,7 +5888,7 @@ textarea:focus,
 }
 .loading-copy strong {
   color: var(--ink);
-  font-family: Fraunces, Georgia, serif;
+  font-family: 'DM Sans', sans-serif;
   font-size: 1.35rem;
   letter-spacing: -0.03em;
 }
@@ -6740,7 +6683,7 @@ textarea:focus,
 }
 .calendar-toolbar strong {
   color: var(--ink);
-  font-family: Fraunces, Georgia, serif;
+  font-family: 'DM Sans', sans-serif;
   font-size: clamp(1.35rem, 5vw, 1.8rem);
   letter-spacing: -0.035em;
 }
@@ -6960,7 +6903,7 @@ textarea:focus,
   display: block;
 }
 .tupper-summary-card strong {
-  font-family: Fraunces, serif;
+  font-family: 'DM Sans', sans-serif;
   font-size: 1.55rem;
   line-height: 1;
 }
@@ -7125,7 +7068,7 @@ textarea:focus,
   gap: 0.35rem;
 }
 .tupper-portion-row strong {
-  font-family: Fraunces, serif;
+  font-family: 'DM Sans', sans-serif;
   font-size: 1.65rem;
   line-height: 1;
 }
@@ -7405,14 +7348,6 @@ textarea:focus,
   height: 88px;
   border-radius: 27px;
   box-shadow: 0 18px 34px rgba(23, 105, 232, 0.2);
-  animation: loading-float 2.4s ease-in-out infinite;
-}
-.app-loading-pulse {
-  position: absolute;
-  inset: -14px;
-  border: 1px solid rgba(23, 105, 232, 0.2);
-  border-radius: 38px;
-  animation: loading-pulse 2.4s ease-out infinite;
 }
 .app-loading-content .loading-copy {
   gap: 0.3rem;
@@ -7439,26 +7374,6 @@ textarea:focus,
   border-radius: inherit;
   animation: loading-progress 1.5s ease-in-out infinite;
 }
-@keyframes loading-float {
-  0%,
-  100% {
-    transform: translateY(0) rotate(-3deg);
-  }
-  50% {
-    transform: translateY(-5px) rotate(2deg);
-  }
-}
-@keyframes loading-pulse {
-  0% {
-    opacity: 0.7;
-    transform: scale(0.88);
-  }
-  70%,
-  100% {
-    opacity: 0;
-    transform: scale(1.12);
-  }
-}
 @keyframes loading-progress {
   0% {
     transform: translateX(-130%);
@@ -7479,7 +7394,6 @@ textarea:focus,
   display: block;
   background: linear-gradient(100deg, #e7eef6 20%, #f8fbff 45%, #e7eef6 70%);
   background-size: 260% 100%;
-  animation: skeleton-shimmer 1.45s ease-in-out infinite;
 }
 .skeleton-line {
   height: 0.72rem;
@@ -7546,9 +7460,8 @@ textarea:focus,
   width: 58px;
   height: 58px;
   background: linear-gradient(100deg, #e7eef6 20%, #f8fbff 45%, #e7eef6 70%);
-  background-size: 260% 100%;
+  background-size: 100% 100%;
   border-radius: 13px;
-  animation: skeleton-shimmer 1.45s ease-in-out infinite;
 }
 .skeleton-dish-card .dish-library-copy {
   display: grid;
@@ -7569,7 +7482,6 @@ textarea:focus,
   height: 28px;
   background: #dfeaf7;
   border-radius: 50%;
-  animation: skeleton-shimmer 1.45s ease-in-out infinite;
 }
 .shopping-skeleton-list {
   display: grid;
@@ -7623,30 +7535,13 @@ textarea:focus,
   width: 26px;
   height: 0.45rem;
 }
-@keyframes skeleton-shimmer {
-  0% {
-    background-position: 100% 0;
-  }
-  100% {
-    background-position: -100% 0;
-  }
-}
 @media (max-width: 620px) {
   .shopping-skeleton-list {
     grid-template-columns: 1fr;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .app-loading-logo-wrap .loading-logo,
-  .app-loading-pulse,
   .loading-progress span,
-  .skeleton-line,
-  .skeleton-circle,
-  .skeleton-pill,
-  .skeleton-square,
-  .skeleton-edit,
-  .skeleton-dish-photo,
-  .skeleton-dish-heart,
   .photo-upload-button .spin-icon,
   .global-loading-track > span {
     animation: none;
@@ -7694,14 +7589,6 @@ html {
 .day-editor-card .modal-header,
 .day-editor-card .modal-footer {
   flex-shrink: 0;
-}
-
-.day-editor-help {
-  max-width: 60ch;
-  margin: 0.65rem 0 0;
-  color: #526784;
-  font-size: 0.85rem;
-  line-height: 1.5;
 }
 
 .day-editor-card .modal-header h2 {
@@ -8037,8 +7924,13 @@ summary:focus-visible {
   }
 
   .day-editor-card .modal-header {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 0.6rem;
+  }
+
+  .day-editor-card .modal-header > div:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .day-editor-card .modal-header h2 {
@@ -8047,7 +7939,20 @@ summary:focus-visible {
 
   .day-editor-card .modal-header-actions {
     justify-content: flex-end;
-    width: 100%;
+    flex: 0 0 auto;
+    width: auto;
+  }
+
+  .day-editor-card .roulette-trigger {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .day-editor-card .roulette-label {
+    display: none;
   }
 
   .day-editor-card .editor-meal,
@@ -8329,7 +8234,7 @@ summary:focus-visible {
 .shortcut-key-input-row input {
   min-width: 0;
   flex: 1;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: 'DM Sans', sans-serif;
 }
 .shortcut-key-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .shortcut-feedback { color: var(--green, #27634a); font-size: 0.84rem; }
